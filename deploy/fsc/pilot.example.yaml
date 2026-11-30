@@ -1,0 +1,12 @@
+# Offline render fixture. FSC supplies these fields on a real order.
+guid: demo
+bases: {rhoai: true}
+user: {count: 1}
+multi_user:
+  users:
+    - username: user1
+litemaas:
+  enabled: true
+  apiUrl: https://maas.example.invalid/v1
+  model: example-model
+  apiKey: offline-test-only

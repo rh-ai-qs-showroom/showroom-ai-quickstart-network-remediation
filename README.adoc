@@ -13,6 +13,59 @@ Both RAN predictors run on CPU, and LLM inference uses external MaaS.
 Network jobs target the example Kubernetes workload; RAN jobs update a controlled simulator.
 Network ServiceNow tickets remain mocked.
 
+== Order the Shared FSC pilot
+
+The link:deploy/fsc/values.yaml[pilot chart] deploys the quickstart from upstream `main`.
+Each numbered learner gets a hub project, an edge project, two CPU predictors, and their own Network and RAN dashboards.
+This pilot uses hosted MaaS, mock AAP and mock ServiceNow. Ansible Lightspeed is disabled.
+
+[cols="1,2",options="header"]
+|===
+|FSC order field |Pilot setting
+|Item and size |OpenShift Shared Clusters, CNV, multi-node, one numbered learner
+|OpenShift and base workload |Compatible OpenShift 4.21+ and OpenShift AI 3.4+
+|MaaS |Enable LiteMaaS and choose a model supporting tool calls
+|Existing GitOps Repo |`https://github.com/rh-ai-qs-showroom/showroom-ai-quickstart-network-remediation.git`
+|GitOps Revision |A published branch or tag containing this chart
+|GitOps Path |`deploy/fsc`
+|Deploy Showroom |Enabled
+|===
+
+For the first order, the platform owner must set both `spec.components.llamastackoperator.managementState` and `spec.components.kserve.managementState` to `Managed` on the existing DataScienceCluster. If Argo CD tried to sync before the APIs became available, refresh and sync `field-content` once the operators are ready.
+The CNV base defaults both components to `Removed`. Verify that their APIs are served, a default dynamic storage class is available, and the cluster can pull the images and pinned model checkpoints.
+The app images use `quay.io/rh-ai-quickstart` at tag `0.1.5`. RAN remediation uses `hub-ran-remediation-service`; both predictors use `noc-ran-ml-service`.
+The Network sizing baseline is 8 vCPU, 32 GiB RAM and 100 GB dynamic storage. Reserve additional capacity for OpenShift AI and RAN.
+See the link:https://github.com/rhpds/ai_workloads/blob/ocp-field-asset-cnv-2.0.0/roles/ocp4_workload_openshift_ai/defaults/main.yml[CNV role defaults] and the link:https://github.com/rh-ai-quickstart/ai-driven-network-remediation#requirements[upstream requirements].
+
+The FSC Application creates the namespaces, learner access, predictors, and a scoped Argo CD project.
+Three child Applications install `hub/helm` and `edge/helm` from upstream and the pinned `mcp-servers` Helm chart.
+The upstream hub's top-level dependency build omits its nested Network MCP chart.
+The dedicated MCP Application supplies the OpenShift, Kafka and AAP services. The hub supplies the ServiceNow MCP.
+Record the resolved upstream commit from Argo CD for each order. Set `quickstart.revision` to that commit in a release when repeatability is required.
+
+With one seat, the parent chart writes the injected LiteMaaS key to the hub Secret `adnr-maas`. The child Applications reference the Secret by name.
+For multiple seats, set `existingMaaSSecret` in the ordered chart revision and provision a Secret with that name and an `api-key` entry in each hub namespace, using that seat's own key.
+The chart rejects a multiple-seat order that would reuse the first seat's key.
+
+=== Check the chart locally
+
+Run from the Showroom repository root. The fixture contains synthetic values.
+The verification script fetches the configured upstream revision and chart dependencies and renders the one-seat and two-seat deployments in a temporary directory.
+
+[source,shell]
+----
+helm lint deploy/fsc -f deploy/fsc/pilot.example.yaml
+helm template field-content deploy/fsc -n openshift-gitops -f deploy/fsc/pilot.example.yaml
+uv run --script deploy/verify-fsc.py
+----
+
+=== Verify the first order
+
+. In OpenShift GitOps, check `field-content` and the learner's hub, edge and MCP Applications. Confirm sync and health, bound volumes, a ready LlamaStackDistribution and two ready InferenceServices.
+. Sign in as the learner. Open the Showroom link, then the OpenShift console in a separate tab. In the assigned hub project, open the `hub-frontend` and `hub-ran-frontend` Routes.
+. Trigger a Network incident and inspect runbook retrieval in the agent logs and the mock automation or ticket result in the dashboard. In RAN, trigger a fault and verify detection and classification. Capture the incident IDs and the resolved Git and image revisions.
+. On a two-seat order, check that each learner can access their dashboards and projects and is denied access to the other seat's. Confirm direct requests from another seat to the internal hub services are denied and the dashboard Routes still work through the OpenShift router. Verify concurrent use, resync, reset and cleanup before workshop use.
+
 == Draft status
 
 No live deployment verification is claimed.
@@ -34,7 +87,7 @@ NODE_PATH="$PWD/.cache/antora-tools/node_modules" \
 
 The output is in `www/`.
 The initial build needs network access for dependencies and the UI bundle.
-Preview builds use namespace placeholders; runtime values come from the Showroom configuration.
+Shared FSC supplies the guide’s `guid` and `user` attributes. For a seat-specific local preview, pass `--attribute guid=demo --attribute user=user1` to Antora.
 The original template's authoring examples remain in `examples/`; template developer-guide pages were removed from the learner site.
 
 == Reference

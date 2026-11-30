@@ -41,7 +41,7 @@ Learner instructions use the recorded job ID and the template's recognizable suf
 
 == Runtime access contract
 
-Map the actual Showroom user data to the following attributes or update the pages when the adapter contract is finalized:
+Shared FSC supplies `guid` and `user`. The guide derives the hub and edge project names from them. Other deployments can supply explicit values for these attributes.
 
 [cols="1,2",options="header"]
 |===
@@ -58,10 +58,10 @@ Keep credentials in private service details and Kubernetes Secrets.
 The learner has read-only OpenShift access; Module 4 uses the incident card and available agent logs to review escalation evidence. The dashboard does not expose mock ticket details.
 AAP access must allow inspection of the relevant templates, jobs, parameters, and output.
 
-`ui-config.yml` enables split view with an OpenShift Console tab and Terminal tab.
+`ui-config.yml` enables split view with the FSC terminal at `/terminal`. The learner opens the OpenShift console in a separate tab.
 Use fully resolved access URLs when adding application or AAP tabs.
 Do not assume arbitrary AsciiDoc attributes expand in `ui-config.yml`.
-Validate OAuth in embedded and separate tabs.
+Validate OAuth on the console and dashboard links with the assigned learner identity.
 
 == Architecture illustration
 

@@ -8,7 +8,6 @@ asciidoc:
     experimental: true
     page-pagination: ''
     lab-duration: 90 minutes
-    app_namespace: TENANT_APPLICATION_NAMESPACE
-    edge_namespace: TENANT_EDGE_NAMESPACE
-    # Provisioning injects the assigned values and optional dashboard URLs.
-    # See docs/authoring-and-validation.adoc for the proposed runtime contract.
+    # Shared FSC supplies guid and user separately for each Showroom.
+    app_namespace: "adnr-{guid}-{user}"
+    edge_namespace: "adnr-{guid}-{user}-edge"

@@ -1,0 +1,13 @@
+{{- if not .Values.bases.rhoai }}{{ fail "Select the OpenShift AI base workload." }}{{ end }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" .Values.guid) }}{{ fail "A DNS-compatible FSC guid is required." }}{{ end }}
+{{- $users := .Values.multi_user.users }}
+{{- if or (empty $users) (ne (len $users) (int .Values.user.count)) }}{{ fail "Select Shared Clusters and provide the matching numbered users and user.count." }}{{ end }}
+{{- range $index, $seat := $users }}
+  {{- if ne $seat.username (printf "user%d" (add1 $index)) }}{{ fail "Expected the FSC numbered user list starting at user1." }}{{ end }}
+  {{- if gt (len (printf "adnr-%s-%s-edge" $.Values.guid $seat.username)) 63 }}{{ fail "The generated namespace exceeds 63 characters." }}{{ end }}
+{{- end }}
+{{- if not (and .Values.litemaas.enabled .Values.litemaas.model .Values.litemaas.apiUrl) }}{{ fail "Enable LiteMaaS and supply its model and API URL." }}{{ end }}
+{{- if not .Values.existingMaaSSecret }}
+  {{- if gt (len $users) 1 }}{{ fail "Multiple learners need a separately provisioned existingMaaSSecret in each hub namespace." }}{{ end }}
+  {{- if not .Values.litemaas.apiKey }}{{ fail "The single-seat pilot needs litemaas.apiKey or existingMaaSSecret." }}{{ end }}
+{{- end }}

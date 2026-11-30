@@ -1,0 +1,21 @@
+{{- range .Values.multi_user.users }}
+{{- $hub := printf "adnr-%s-%s" $.Values.guid .username }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ $hub }}
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  sourceRepos:
+    - {{ $.Values.quickstart.repoURL | quote }}
+    - {{ $.Values.mcpChart.repository | quote }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: {{ $hub }}
+    - server: https://kubernetes.default.svc
+      namespace: {{ $hub }}-edge
+  clusterResourceWhitelist: []
+{{- end }}
