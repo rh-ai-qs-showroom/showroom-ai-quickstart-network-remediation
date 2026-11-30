@@ -29,9 +29,6 @@ aap:
   url: ""
 deployer:
   domain: ""
-gitops:
-  repoURL: ""
-  revision: ""
 user:
   count: 0
 multi_user:

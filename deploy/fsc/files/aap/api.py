@@ -22,9 +22,11 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class API:
-    def __init__(self, url, token="", context=None, basic=None):
+    def __init__(self, url, token="", context=None, basic=None, scheme="Bearer"):
         self.url = url.rstrip("/") + "/"
-        self.auth = "Basic " + b64encode(basic.encode()).decode() if basic else ("Bearer " + token if token else "")
+        self.auth = f"{scheme} {token}" if token else ""
+        if basic:
+            self.auth = "Basic " + b64encode(basic.encode()).decode()
         self.opener = build_opener(NoRedirect(), HTTPSHandler(context=context or ssl.create_default_context()))
 
     def request(self, method, path, body=None, content_type="application/json"):
@@ -63,6 +65,9 @@ def wait_for(operation, description, timeout=600):
             result = operation()
             if result:
                 return result
+        except StatusError as exc:
+            if exc.status not in (404, 429) and exc.status < 500:
+                raise
         except RuntimeError:
             pass
         if time.monotonic() >= deadline:

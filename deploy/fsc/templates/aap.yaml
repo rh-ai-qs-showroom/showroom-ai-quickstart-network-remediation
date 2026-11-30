@@ -5,7 +5,9 @@ kind: Secret
 metadata:
   name: {{ $model }}
   namespace: aap
-  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 type: Opaque
 data:
   chatbot_url: {{ .Values.litemaas.apiUrl | b64enc | quote }}
@@ -18,6 +20,7 @@ kind: Route
 metadata:
   name: {{ $model }}
   namespace: aap
+  annotations: {haproxy.router.openshift.io/timeout: 185s}
 spec:
   host: adnr-lightspeed-{{ .Values.guid }}.{{ .Values.deployer.domain }}
   path: /v1/query
@@ -54,7 +57,10 @@ kind: Secret
 metadata:
   name: {{ $seat }}-identity
   namespace: aap
-  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+  # AAP identities belong to the CNV order and survive a Showroom reinstall.
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 type: Opaque
 ---
 apiVersion: v1
@@ -64,6 +70,29 @@ metadata:
   namespace: {{ $seat }}
   annotations: {argocd.argoproj.io/sync-wave: "-1"}
 type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: adnr-aap-console
+  namespace: {{ $seat }}
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+type: Opaque
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: aap-console-viewer, namespace: {{ $seat }}}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [adnr-aap-console]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: aap-console-viewer, namespace: {{ $seat }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: aap-console-viewer}
+subjects: [{kind: User, apiGroup: rbac.authorization.k8s.io, name: {{ $user.username }}}]
 {{- range $ns := list "aap" $seat }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -84,10 +113,15 @@ rules:
     resourceNames: [aap]
     verbs: [patch]
   {{- end }}
+  {{- else }}
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [hub-agent-service, hub-ran-remediation-service, mcp-noc-aap]
+    verbs: [patch]
   {{- end }}
   - apiGroups: [""]
     resources: [secrets]
-    resourceNames: [{{ ternary (printf "%s-identity" $seat) "adnr-aap-access" (eq $ns "aap") }}]
+    resourceNames: {{ ternary (list (printf "%s-identity" $seat)) (list "adnr-aap-access" "adnr-aap-console") (eq $ns "aap") | toJson }}
     verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -119,6 +153,12 @@ data:
     {{- $.Files.Get "files/aap/api.py" | nindent 4 }}
   {{ $phase }}.py: |
     {{- $.Files.Get (printf "files/aap/%s.py" $phase) | nindent 4 }}
+  {{- if not $early }}
+  network.yml: |
+    {{- $.Files.Get "files/playbooks/network.yml" | nindent 4 }}
+  ran.yml: |
+    {{- $.Files.Get "files/playbooks/ran.yml" | nindent 4 }}
+  {{- end }}
 ---
 apiVersion: batch/v1
 kind: Job
@@ -154,7 +194,7 @@ spec:
             - {name: MODEL_SECRET, value: {{ $model }}}
             {{- else }}
             - name: TENANT_CONFIG
-              value: {{ dict "tenant" $seat "edge_namespace" (printf "%s-edge" $seat) "aap_url" $.Values.aap.url "git_url" $.Values.gitops.repoURL "git_revision" $.Values.gitops.revision "execution_environment_image" "registry.redhat.io/ansible-automation-platform-26/ee-supported-rhel9:latest" | toJson | quote }}
+              value: {{ dict "tenant" $seat "edge_namespace" (printf "%s-edge" $seat) "aap_url" $.Values.aap.url "execution_environment_image" "registry.redhat.io/ansible-automation-platform-26/ee-supported-rhel9:latest" | toJson | quote }}
             {{- end }}
           volumeMounts:
             - {name: code, mountPath: /scripts, readOnly: true}
@@ -163,6 +203,7 @@ spec:
             {{- else }}
             - {name: access, mountPath: /auth/aap, readOnly: true}
             - {name: target, mountPath: /auth/target, readOnly: true}
+            - {name: gitea, mountPath: /auth/gitea, readOnly: true}
             {{- end }}
       volumes:
         - {name: code, configMap: {name: {{ $name }}}}
@@ -171,6 +212,7 @@ spec:
         {{- else }}
         - {name: access, secret: {secretName: adnr-aap-access}}
         - {name: target, secret: {secretName: adnr-aap-target}}
+        - {name: gitea, secret: {secretName: noc-gitea-secret, items: [{key: GITEA_TOKEN, path: GITEA_TOKEN}]}}
         {{- end }}
 {{- end }}
 {{- end }}

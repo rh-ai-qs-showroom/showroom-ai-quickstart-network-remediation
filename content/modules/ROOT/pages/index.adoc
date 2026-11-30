@@ -9,7 +9,7 @@ This walkthrough introduces the components and guides you through the Network an
 
 [NOTE]
 ====
-The Shared FSC pilot covers dashboard access, runbook retrieval, Network incidents, and RAN detection and classification. AAP and ServiceNow are simulated. After signing in, follow the xref:03-environment.adoc#fsc-pilot[Shared FSC pilot checks].
+The Shared FSC pilot covers dashboard access, runbook retrieval, Network incidents, and RAN detection and classification. Orders with the CNV AAP base use real AAP and Ansible Lightspeed. Other orders simulate AAP. ServiceNow tickets are simulated in both profiles. After signing in, follow the xref:03-environment.adoc#fsc-pilot[Shared FSC pilot checks].
 ====
 
 == What you will learn

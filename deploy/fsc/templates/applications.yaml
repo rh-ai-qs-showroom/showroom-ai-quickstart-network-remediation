@@ -46,6 +46,14 @@ spec:
   {{- if eq $name "hub" }}
   # Offline Helm rendering generates fresh cookie/password values on each sync.
   ignoreDifferences:
+    {{- if $.Values.bases.aap }}
+    {{- range $workload := list "hub-agent-service" "hub-ran-remediation-service" }}
+    - group: apps
+      kind: Deployment
+      name: {{ $workload }}
+      jsonPointers: [/spec/template/metadata/annotations/adnr.io~1aap-credential]
+    {{- end }}
+    {{- end }}
     - group: ""
       kind: Secret
       name: hub-frontend-oauth
@@ -58,6 +66,12 @@ spec:
       kind: Secret
       name: noc-gitea-secret
       jsonPointers: [/data/GITEA_ADMIN_PASSWORD, /data/GITEA_TOKEN]
+  {{- else if and (eq $name "mcp") $.Values.bases.aap }}
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: mcp-noc-aap
+      jsonPointers: [/spec/template/metadata/annotations/adnr.io~1aap-credential]
   {{- else if eq $name "cpu" }}
   ignoreDifferences:
     - group: apps

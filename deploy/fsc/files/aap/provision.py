@@ -1,9 +1,10 @@
 """Install the job templates visible to one learner's runtime identity."""
+from base64 import b64decode, b64encode
 import json
 import os
 from pathlib import Path
 
-from api import API, PREFIX, wait_for
+from api import API, PREFIX, StatusError, wait_for
 
 RAN_TEMPLATES = (
     "ran-cell-recovery",
@@ -18,6 +19,26 @@ RAN_TEMPLATES = (
     "ran-sudden-congestion-relief",
     "ran-generic-remediation",
 )
+
+
+def publish_playbooks(gitea, directory):
+    # Generated playbooks use playbooks/*.yaml. Reserve fsc/ for trusted
+    # chart content and compare bytes so a retry does not create a commit.
+    for name in ("network.yml", "ran.yml"):
+        content = (directory / name).read_bytes()
+        path = f"/api/v1/repos/noc/generated-playbooks/contents/fsc/{name}"
+        payload = {"content": b64encode(content).decode(), "message": f"Install FSC {name}"}
+        try:
+            current = gitea.request("GET", path)
+        except StatusError as exc:
+            if exc.status != 404:
+                raise
+            gitea.request("POST", path, payload)
+        else:
+            if b64decode(current["content"]) != content:
+                gitea.request("PUT", path, {**payload, "sha": current["sha"]})
+
+
 class Seat:
     def __init__(self, api, config):
         self.api = api
@@ -34,8 +55,7 @@ class Seat:
             raise RuntimeError("AAP_TOKEN must see exactly the configured seat organization")
         self.org = organizations[0]["id"]
 
-    def upsert(self, resource, short_name, fields):
-        name = short_name
+    def upsert(self, resource, name, fields):
         objects = self.api.listing(resource, name=name, organization=self.org)
         if len(objects) > 1:
             raise RuntimeError("Ambiguous managed AAP object")
@@ -65,12 +85,13 @@ class Seat:
 
         wait_for(finished, "successful AAP project sync")
 
-    def provision(self, target_token, target_ca):
+    def provision(self, target_token, target_ca, gitea_token, playbook_dir):
         self.authorize()
         # The Gitea init hook creates this public repository. Do not proceed
         # merely because the Gitea StatefulSet or controller pod is healthy.
-        gitea = API(f"http://gitea.{self.config['tenant']}.svc:3000", "")
+        gitea = API(f"http://gitea.{self.config['tenant']}.svc:3000", gitea_token, scheme="token")
         wait_for(lambda: gitea.request("GET", "/api/v1/repos/noc/generated-playbooks"), "Gitea repository")
+        publish_playbooks(gitea, playbook_dir)
         inventory = self.upsert("inventories", "inventory", {})
         hosts = self.api.listing("hosts", inventory=inventory["id"], name="localhost")
         if not hosts:
@@ -106,16 +127,6 @@ class Seat:
                 },
             },
         )
-        source = self.upsert(
-            "projects",
-            "source",
-            {
-                "scm_type": "git",
-                "scm_url": self.config["git_url"],
-                "scm_branch": self.config["git_revision"],
-                "scm_update_on_launch": False,
-            },
-        )
         generated = self.upsert(
             "projects",
             "lightspeed-generated",
@@ -126,21 +137,20 @@ class Seat:
                 "scm_update_on_launch": False,
             },
         )
-        self.sync_project(source)
         self.sync_project(generated)
         playbooks = {
-            "restart-nginx": "deploy/playbooks/network.yml",
-            "scale-up-workers": "deploy/playbooks/network.yml",
-            "lightspeed-runner": "deploy/playbooks/network.yml",
-            **{name: "deploy/playbooks/ran.yml" for name in RAN_TEMPLATES},
+            "restart-nginx": "fsc/network.yml",
+            "scale-up-workers": "fsc/network.yml",
+            "lightspeed-runner": "fsc/network.yml",
+            **{name: "fsc/ran.yml" for name in RAN_TEMPLATES},
         }
         variables = {
-                "namespace": self.config["edge_namespace"],
-                "edge_namespace": self.config["edge_namespace"],
-                "lab_namespace": self.config["edge_namespace"],
-                "lab_state_name": "adnr-ran-state",
-                "deployment_name": "edge-nginx",
-                "deployment": "edge-nginx",
+            "namespace": self.config["edge_namespace"],
+            "edge_namespace": self.config["edge_namespace"],
+            "lab_namespace": self.config["edge_namespace"],
+            "lab_state_name": "adnr-ran-state",
+            "deployment_name": "edge-nginx",
+            "deployment": "edge-nginx",
         }
         for name, playbook in playbooks.items():
             template = self.upsert(
@@ -148,7 +158,7 @@ class Seat:
                 name,
                 {
                     "job_type": "run",
-                    "project": source["id"],
+                    "project": generated["id"],
                     "playbook": playbook,
                     "inventory": inventory["id"],
                     "execution_environment": environment["id"],
@@ -163,11 +173,13 @@ class Seat:
                 self.api.request(
                     "POST", f"{PREFIX}job_templates/{template['id']}/credentials/", {"id": credential["id"]}
                 )
-        print("AAP projects synchronized and 14 seat templates configured", flush=True)
+        print("AAP project synchronized and 14 seat templates configured", flush=True)
 
 
 if __name__ == "__main__":
     config = json.loads(os.environ["TENANT_CONFIG"])
     api = API(config["aap_url"], Path("/auth/aap/AAP_TOKEN").read_text().strip())
     Seat(api, config).provision(Path("/auth/target/token").read_text().strip(),
-                                Path("/auth/target/ca.crt").read_text())
+                                Path("/auth/target/ca.crt").read_text(),
+                                wait_for(lambda: Path("/auth/gitea/GITEA_TOKEN").read_text().strip(), "seat Gitea token"),
+                                Path(__file__).parent)

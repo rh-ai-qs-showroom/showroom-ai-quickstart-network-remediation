@@ -29,18 +29,9 @@
             incident_id: "{{ incident_id | default('manual-lab-run') }}"
             root_cause_category: "{{ root_cause_category | default('unknown') }}"
         status_code: 200
-      no_log: true
-      changed_when: true
-    - name: Read simulator state independently after the patch
-      ansible.builtin.uri:
-        url: "{{ lookup('env', 'K8S_AUTH_HOST') }}/api/v1/namespaces/{{ lab_namespace }}/configmaps/{{ lab_state_name | default('adnr-ran-state') }}"
-        headers:
-          Authorization: "Bearer {{ lookup('env', 'K8S_AUTH_API_KEY') }}"
-        validate_certs: true
-        ca_path: "{{ lookup('env', 'K8S_AUTH_SSL_CA_CERT') }}"
-        return_content: true
       register: simulator
       no_log: true
+      changed_when: true
     - name: Verify the simulator recorded this incident and response
       ansible.builtin.assert:
         that:

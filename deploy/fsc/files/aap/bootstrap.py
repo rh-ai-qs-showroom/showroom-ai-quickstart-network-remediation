@@ -1,11 +1,12 @@
 """Enable the catalog assistant and issue one organization-scoped controller token."""
+import hashlib
 import os
 import secrets
 import ssl
 from base64 import b64decode
 from pathlib import Path
 
-from api import API, StatusError, wait_for
+from api import API, PREFIX, StatusError, wait_for
 
 GATEWAY = "/api/gateway/v1/"
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
@@ -16,41 +17,56 @@ def field(secret, key):
     return b64decode(secret.get("data", {}).get(key, "")).decode()
 
 
-def find(api, resource, **filters):
-    rows = api.listing(resource, prefix=GATEWAY, **filters)
+def find(api, resource, prefix=GATEWAY, **filters):
+    rows = api.listing(resource, prefix=prefix, **filters)
     if len(rows) > 1:
-        raise RuntimeError(f"Ambiguous gateway {resource}")
+        raise RuntimeError(f"Ambiguous AAP {resource}")
     return rows[0] if rows else None
 
 
-def seat_identity(admin, url, seat, password):
+def seat_org(admin, seat):
     marker = "adnr-seat:" + seat
     org = find(admin, "organizations", name=seat)
     if not org:
         org = admin.request("POST", GATEWAY + "organizations/", {"name": seat, "description": marker})
     if org["description"] != marker:
         raise RuntimeError("AAP organization already exists with a different owner")
-    user = find(admin, "users", username=seat)
+    return org["id"]
+
+
+def grant_role(admin, prefix, name, org, user):
+    role = find(admin, "role_definitions", prefix, name=name)
+    if not role:
+        raise RuntimeError(f"Missing AAP role {name}")
+    grant = {"role_definition": role["id"], "user": user, "object_id": org}
+    if not find(admin, "role_user_assignments", prefix, **grant):
+        admin.request("POST", prefix + "role_user_assignments/", grant)
+
+
+def seat_identity(admin, url, username, password, org, role):
+    user = find(admin, "users", username=username)
     if not user:
         user = admin.request("POST", GATEWAY + "users/", {
-            "username": seat, "password": password, "email": f"{seat}@example.invalid",
+            "username": username, "password": password, "email": f"{username}@example.invalid",
         })
     # Authenticate before granting any role to an existing account.
-    identity = API(url, basic=f"{seat}:{password}")
+    identity = API(url, basic=f"{username}:{password}")
     me, = identity.request("GET", GATEWAY + "me/")["results"]
     if me["id"] != user["id"] or me["is_superuser"] or me.get("is_platform_auditor"):
         raise RuntimeError("Expected a dedicated, non-administrator platform identity")
-    role = find(admin, "role_definitions", name="Organization Admin")
-    grant = {"role_definition": role["id"], "user": user["id"], "object_id": org["id"]}
-    if not find(admin, "role_user_assignments", **grant):
-        admin.request("POST", GATEWAY + "role_user_assignments/", grant)
+    grant_role(admin, GATEWAY, role, org, user["id"])
     return identity
 
 
 def verify_token(url, token, seat):
     api = API(url, token)
-    me, = api.request("GET", "/api/controller/v2/me/")["results"]
+    users = api.request("GET", "/api/controller/v2/me/")["results"]
+    if not users:
+        return False
+    me, = users
     orgs = api.listing("organizations")
+    if not orgs:
+        return False
     if (me["username"] != seat or me["is_superuser"] or me["is_system_auditor"] or
             [org["name"] for org in orgs] != [seat]):
         raise ValueError("Controller token must have access to exactly the assigned organization")
@@ -71,12 +87,31 @@ def main():
     admin = API(url, basic=Path("/admin/username").read_text() + ":" + Path("/admin/password").read_text())
     private = aap + seat + "-identity"
     state = kube.request("GET", private)
-    password = field(state, "password")
-    if not password:
-        password = secrets.token_urlsafe(32)
+    passwords = {key: field(state, key) or secrets.token_urlsafe(32) for key in ("password", "viewer-password")}
+    if any(not field(state, key) for key in passwords):
         kube.request("PATCH", private, {"metadata": {"resourceVersion": state["metadata"]["resourceVersion"]},
-                                        "stringData": {"password": password}}, MERGE)
-    identity = seat_identity(admin, url, seat, password)
+                                        "stringData": passwords}, MERGE)
+    org = seat_org(admin, seat)
+    identity = seat_identity(admin, url, seat, passwords["password"], org, "Organization Admin")
+    viewer = seat + "-viewer"
+    viewer_api = seat_identity(admin, url, viewer, passwords["viewer-password"], org, "Organization Member")
+
+    # Gateway and controller primary keys can differ. Resolve both objects
+    # inside the controller before granting its read-only organization role.
+    def viewer_scope():
+        me = viewer_api.request("GET", PREFIX + "me/")["results"]
+        orgs = admin.listing("organizations", name=seat)
+        if not me or not orgs:
+            return None
+        if (len(me) != 1 or me[0]["username"] != viewer or me[0]["is_superuser"] or
+                me[0]["is_system_auditor"] or [o["name"] for o in orgs] != [seat]):
+            raise ValueError("Unexpected viewer scope")
+        return orgs[0]["id"], me[0]["id"]
+
+    controller_org, controller_user = wait_for(viewer_scope, "controller viewer membership")
+    grant_role(admin, PREFIX, "Organization Audit", controller_org, controller_user)
+    kube.request("PATCH", f"/api/v1/namespaces/{seat}/secrets/adnr-aap-console",
+                 {"stringData": {"url": url, "username": viewer, "password": passwords["viewer-password"]}}, MERGE)
     token = field(state, "token")
     if token:
         try:
@@ -95,6 +130,17 @@ def main():
                    "operator-generated Lightspeed API key", timeout=1500)
     kube.request("PATCH", f"/api/v1/namespaces/{seat}/secrets/adnr-aap-access",
                  {"stringData": {"AAP_TOKEN": token, "api_key": key}}, MERGE)
+    # These consumers read Secret keys at process start. Restore interrupted
+    # rotations on retry by reconciling the pod annotation every time.
+    for workload, credential in (("hub-agent-service", key), ("hub-ran-remediation-service", token),
+                                 ("mcp-noc-aap", token)):
+        digest = hashlib.sha256(credential.encode()).hexdigest()
+        try:
+            kube.request("PATCH", f"/apis/apps/v1/namespaces/{seat}/deployments/{workload}",
+                         {"spec": {"template": {"metadata": {"annotations": {"adnr.io/aap-credential": digest}}}}}, MERGE)
+        except StatusError as exc:
+            if exc.status != 404:
+                raise
     print(f"Controller and Ansible Lightspeed credentials ready for {seat}", flush=True)
 
 

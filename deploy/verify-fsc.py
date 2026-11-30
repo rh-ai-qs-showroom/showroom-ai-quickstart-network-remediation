@@ -207,11 +207,11 @@ def main(temp):
         count = check_seat(two, ns, "seat-maas", temp, charts)
         print(f"{ns}: {count} child resources")
     fixture.update(aap={"url": "https://aap.example.invalid", "adminPassword": "admin-canary"},
-                   deployer={"domain": "apps.example.invalid"},
-                   gitops={"repoURL": "https://example.invalid/showroom.git", "revision": "test"})
+                   deployer={"domain": "apps.example.invalid"})
     fixture["bases"]["aap"] = True
     charts["cpu"] = repo / "e2e-showcase/cpu-misconfiguration/chart"
     for seats in (2, 1):
+        fixture["existingMaaSSecret"] = "seat-maas" if seats == 2 else ""
         fixture["user"]["count"] = seats
         fixture["multi_user"]["users"] = fixture["multi_user"]["users"][:seats]
         real = render("field-content", CHART, NAMESPACE, write_values(values, fixture))
@@ -224,7 +224,17 @@ def main(temp):
         check_ai_bootstrap(real)
         for seat in fixture["multi_user"]["users"]:
             ns = f"adnr-demo-{seat['username']}"
-            count = check_seat(real, ns, "seat-maas", temp, charts, real=True)
+            parent = {(o["kind"], o["metadata"].get("namespace"), o["metadata"]["name"]): o for o in real}
+            viewer = parent["Role", ns, "aap-console-viewer"]
+            assert viewer["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
+                                        "resourceNames": ["adnr-aap-console"], "verbs": ["get"]}]
+            assert parent["RoleBinding", ns, "aap-console-viewer"]["subjects"][0]["name"] == seat["username"]
+            assert parent["Job", "aap", ns + "-bootstrap"]["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "0"
+            job = parent["Job", ns, ns + "-provision"]
+            assert job["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "2"
+            assert job["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
+            assert "aap-admin-credentials" not in yaml.safe_dump([o for o in real if o["metadata"].get("namespace") == ns])
+            count = check_seat(real, ns, fixture["existingMaaSSecret"] or "adnr-maas", temp, charts, real=True)
             print(f"{ns}: real AAP, {count} child resources")
     fixture["litemaas"]["model"] = "wrong-model"
     rejected = subprocess.run(["helm", "template", "field-content", CHART, "-f", write_values(values, fixture)],

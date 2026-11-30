@@ -29,13 +29,8 @@ The `showroom:create-lab` and `showroom:verify-content` skills guide authoring a
 |Authentication |OpenShift authentication on both dashboards; AAP console access supplied in service details
 |===
 
-The tenant bootstrap defaults to mocks with Lightspeed and the CPU demo disabled. Enable the CPU demo in the real AAP profile and supply tested image references before publishing Module 3; see `tenant/REAL-AAP.md` in the quickstart.
-The workshop requires `aap.enabled=true` and `lightspeed.enabled=true`, their endpoint and credential inputs, and a successful automation bootstrap.
-`tenant/bootstrap/templates/_helpers.tpl` then disables the AAP mock, enables Gitea, and sets the real AAP and Lightspeed endpoints.
-The real-AAP configuration disables the independent edge fast-path healer in `tenant/bootstrap/templates/applications.yaml` so it does not compete with the AAP exercises.
-These are requirements for environment owners, not learner setup steps.
-
-The RAN templates use environment-prefixed names.
+For Shared FSC, the catalog sets `bases.aap`. The Showroom chart enables Ansible Lightspeed, Gitea, controller provisioning and the CPU exercise on an AAP order. The independent fast-path healer runs only on mock orders.
+The controller templates keep the exact names expected by the published service images. Each runtime identity sees its own organization.
 The current playbooks update `adnr-ran-state` in the edge namespace and verify the incident and selected action.
 Learner instructions use the recorded job ID and the template's recognizable suffix to find the execution.
 
