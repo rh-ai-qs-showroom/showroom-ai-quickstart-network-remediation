@@ -8,5 +8,5 @@ multi_user:
 litemaas:
   enabled: true
   apiUrl: https://maas.example.invalid/v1
-  model: example-model
+  model: llama-scout-17b
   apiKey: offline-test-only

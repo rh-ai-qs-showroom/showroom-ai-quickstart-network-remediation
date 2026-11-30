@@ -11,3 +11,8 @@
   {{- if gt (len $users) 1 }}{{ fail "Multiple learners need a separately provisioned existingMaaSSecret in each hub namespace." }}{{ end }}
   {{- if not .Values.litemaas.apiKey }}{{ fail "The single-seat pilot needs litemaas.apiKey or existingMaaSSecret." }}{{ end }}
 {{- end }}
+{{- if ne .Values.litemaas.model "llama-scout-17b" }}{{ fail "Select llama-scout-17b in the LiteMaaS model field." }}{{ end }}
+{{- if .Values.bases.aap }}
+  {{- if not (and (hasPrefix "https://" .Values.aap.url) .Values.deployer.domain .Values.gitops.repoURL .Values.gitops.revision) }}{{ fail "The CNV AAP base requires the order's HTTPS aap.url, deployer.domain and gitops repository and revision." }}{{ end }}
+  {{- if not (and (hasPrefix "https://" .Values.litemaas.apiUrl) .Values.litemaas.apiKey) }}{{ fail "Ansible Lightspeed needs the order's HTTPS LiteMaaS endpoint and API key." }}{{ end }}
+{{- end }}

@@ -2,7 +2,9 @@
 {{- $hub := printf "adnr-%s-%s" $.Values.guid .username }}
 {{- $edge := printf "%s-edge" $hub }}
 {{- $seat := dict "Values" $.Values "Template" $.Template "Files" $.Files "hub" $hub "edge" $edge }}
-{{- range $name := list "hub" "edge" "mcp" }}
+{{- $apps := list "hub" "edge" "mcp" }}
+{{- if $.Values.bases.aap }}{{ $apps = append $apps "cpu" }}{{ end }}
+{{- range $name := $apps }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -17,7 +19,7 @@ spec:
   project: {{ $hub }}
   destination:
     server: https://kubernetes.default.svc
-    namespace: {{ ternary $edge $hub (eq $name "edge") }}
+    namespace: {{ ternary $edge $hub (has $name (list "edge" "cpu")) }}
   source:
     {{- if eq $name "mcp" }}
     repoURL: {{ $.Values.mcpChart.repository | quote }}
@@ -25,7 +27,7 @@ spec:
     targetRevision: {{ $.Values.mcpChart.version | quote }}
     {{- else }}
     repoURL: {{ $.Values.quickstart.repoURL | quote }}
-    path: {{ $name }}/helm
+    path: {{ ternary "e2e-showcase/cpu-misconfiguration/chart" (printf "%s/helm" $name) (eq $name "cpu") }}
     targetRevision: {{ $.Values.quickstart.revision | quote }}
     {{- end }}
     helm:
@@ -55,7 +57,13 @@ spec:
     - group: ""
       kind: Secret
       name: noc-gitea-secret
-      jsonPointers: [/data/GITEA_ADMIN_PASSWORD]
+      jsonPointers: [/data/GITEA_ADMIN_PASSWORD, /data/GITEA_TOKEN]
+  {{- else if eq $name "cpu" }}
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: microservice-b
+      jsonPointers: [/spec/template/spec/containers/0/resources]
   {{- else if eq $name "edge" }}
   # Keep the intentional demo mutations during a later Argo sync.
   ignoreDifferences:

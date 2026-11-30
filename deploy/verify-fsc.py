@@ -2,6 +2,7 @@
 # dependencies = ["PyYAML==6.0.3"]
 # ///
 """Render the FSC parent and its actual child charts without a cluster."""
+from base64 import b64decode
 import os
 import subprocess
 import tempfile
@@ -58,12 +59,12 @@ def check_seat_access(objects, hub, resources):
                for rule in role["rules"] if "deployments" in rule["resources"])
 
 
-def check_seat(objects, namespace, secret_name, temp, charts):
+def check_seat(objects, namespace, secret_name, temp, charts, real=False):
     project = next(o["spec"] for o in objects if o["kind"] == "AppProject" and o["metadata"]["name"] == namespace)
     destinations = {d["namespace"] for d in project["destinations"]}
     assert destinations == {namespace, namespace + "-edge"}
     apps = [o for o in objects if o["kind"] == "Application" and o["spec"]["project"] == namespace]
-    assert {a["spec"]["source"]["helm"]["releaseName"] for a in apps} == {"edge", "hub", "mcp"}
+    assert {a["spec"]["source"]["helm"]["releaseName"] for a in apps} == ({"edge", "hub", "mcp", "cpu"} if real else {"edge", "hub", "mcp"})
     resources = {}
     for app in apps:
         spec = app["spec"]
@@ -92,6 +93,32 @@ def check_seat(objects, namespace, secret_name, temp, charts):
     assert ran["spec"]["template"]["spec"]["containers"][0]["image"] == (
         "quay.io/rh-ai-quickstart/hub-ran-remediation-service:0.1.5"
     )
+    def env(name):
+        container = resources["Deployment", namespace, name]["spec"]["template"]["spec"]["containers"][0]
+        return {e["name"]: e.get("value", e.get("valueFrom")) for e in container["env"]}
+
+    runtime = "adnr-aap-access" if real else "noc-aap-secret"
+    aap_url = "https://aap.example.invalid" if real else "http://aap-mock:8080"
+    for deployment in ("hub-ran-remediation-service", "mcp-noc-aap"):
+        assert env(deployment)["AAP_URL"] == aap_url
+        assert env(deployment)["AAP_TOKEN"] == {"secretKeyRef": {
+            "name": runtime, "key": "AAP_TOKEN", **({"optional": True} if deployment.startswith("hub-") else {})}}
+    assert (("Deployment", namespace, "aap-mock") in resources) != real
+    assert (("StatefulSet", namespace, "gitea") in resources) == real
+    assert (("Secret", namespace, "noc-aap-secret") in resources) != real
+    for deployment, key in (("hub-agent-service", "GRANITE_MODEL_NAME"), ("hub-chatbot-service", "MODEL_NAME"),
+                            ("hub-ran-chatbot-service", "MODEL_NAME"), ("hub-ran-rca-service", "GRANITE_MODEL_NAME")):
+        assert env(deployment)[key] == "adnr-llm/llama-scout-17b", (deployment, key)
+    if real:
+        assert env("hub-agent-service")["LIGHTSPEED_URL"] == "https://adnr-lightspeed-demo.apps.example.invalid"
+        assert env("hub-agent-service")["LIGHTSPEED_VERIFY_SSL"] == "true"
+        assert env("hub-agent-service")["LIGHTSPEED_TOKEN"]["secretKeyRef"] == {"name": runtime, "key": "api_key"}
+        assert env("mcp-noc-aap")["GITEA_URL"] == "http://gitea:3000"
+        mcp = resources["Deployment", namespace, "mcp-noc-aap"]["spec"]["template"]["spec"]
+        assert any(v.get("secret", {}).get("secretName") == "noc-gitea-secret" for v in mcp["volumes"])
+        assert ("Deployment", namespace + "-edge", "microservice-b") in resources
+    else:
+        assert env("hub-agent-service")["LIGHTSPEED_URL"] == ""
     assert ("Deployment", namespace + "-edge", "edge-nginx") in resources
     kafka = resources["StatefulSet", namespace, "kafka"]["spec"]
     assert kafka["volumeClaimTemplates"][0]["spec"].get("storageClassName") is None
@@ -116,7 +143,7 @@ def check_ai_bootstrap(objects):
     def wave(obj):
         return int(obj["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-wave", 0))
 
-    jobs = [o for o in objects if o["kind"] == "Job"]
+    jobs = [o for o in objects if o["kind"] == "Job" and o["metadata"]["name"].endswith("-enable-ai")]
     assert len(jobs) == 1
     job = jobs[0]
     assert job["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "Sync"
@@ -179,6 +206,30 @@ def main(temp):
         ns = f"adnr-demo-user{n}"
         count = check_seat(two, ns, "seat-maas", temp, charts)
         print(f"{ns}: {count} child resources")
+    fixture.update(aap={"url": "https://aap.example.invalid", "adminPassword": "admin-canary"},
+                   deployer={"domain": "apps.example.invalid"},
+                   gitops={"repoURL": "https://example.invalid/showroom.git", "revision": "test"})
+    fixture["bases"]["aap"] = True
+    charts["cpu"] = repo / "e2e-showcase/cpu-misconfiguration/chart"
+    for seats in (2, 1):
+        fixture["user"]["count"] = seats
+        fixture["multi_user"]["users"] = fixture["multi_user"]["users"][:seats]
+        real = render("field-content", CHART, NAMESPACE, write_values(values, fixture))
+        assert "admin-canary" not in yaml.safe_dump(real)
+        model, = [o for o in real if o["kind"] == "Secret" and "chatbot_model" in o.get("data", {})]
+        assert model["metadata"]["namespace"] == "aap"
+        assert {k: b64decode(v).decode() for k, v in model["data"].items()} == {
+            "chatbot_model": "llama-scout-17b", "chatbot_token": fixture["litemaas"]["apiKey"],
+            "chatbot_url": fixture["litemaas"]["apiUrl"], "chatbot_llm_provider_type": "rhoai_vllm"}
+        check_ai_bootstrap(real)
+        for seat in fixture["multi_user"]["users"]:
+            ns = f"adnr-demo-{seat['username']}"
+            count = check_seat(real, ns, "seat-maas", temp, charts, real=True)
+            print(f"{ns}: real AAP, {count} child resources")
+    fixture["litemaas"]["model"] = "wrong-model"
+    rejected = subprocess.run(["helm", "template", "field-content", CHART, "-f", write_values(values, fixture)],
+                              text=True, capture_output=True)
+    assert rejected.returncode and "llama-scout-17b" in rejected.stderr
     print(f"Single-seat and two-seat renders passed against upstream {sha}.")
 
 
