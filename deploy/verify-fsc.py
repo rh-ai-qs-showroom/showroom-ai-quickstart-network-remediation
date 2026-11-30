@@ -112,12 +112,43 @@ def check_seat(objects, namespace, secret_name, temp, charts):
     return len(resources)
 
 
+def check_ai_bootstrap(objects):
+    def wave(obj):
+        return int(obj["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-wave", 0))
+
+    jobs = [o for o in objects if o["kind"] == "Job"]
+    assert len(jobs) == 1
+    job = jobs[0]
+    assert job["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "Sync"
+    name = job["metadata"]["name"]
+    pod = job["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == name
+    assert job["metadata"]["namespace"] == NAMESPACE
+    assert pod["containers"][0]["args"][0].strip() == (CHART / "files/enable-ai.py").read_text().strip()
+    auth = {o["kind"]: o for o in objects if o["metadata"]["name"] == name and o["kind"] != "Job"}
+    assert set(auth) == {"ServiceAccount", "ClusterRole", "ClusterRoleBinding"}
+    assert all(wave(o) < wave(job) for o in auth.values())
+    assert auth["ClusterRoleBinding"]["subjects"] == [{"kind": "ServiceAccount", "namespace": NAMESPACE, "name": name}]
+    assert auth["ClusterRoleBinding"]["roleRef"]["name"] == name
+    assert auth["ClusterRole"]["rules"][0] == {
+        "apiGroups": ["datasciencecluster.opendatahub.io"], "resources": ["datascienceclusters"],
+        "resourceNames": ["default-dsc"], "verbs": ["get", "patch"],
+    }
+    assert all(o["kind"] != "DataScienceCluster" for o in objects)
+    for obj in objects:
+        if obj["kind"] in ("Application", "InferenceService"):
+            assert wave(obj) > wave(job)
+        if obj["kind"] == "InferenceService":
+            assert obj["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == "SkipDryRunOnMissingResource=true"
+
+
 def main(temp):
     # Build the same clean hub tree Argo gets. Never borrow local subcharts.
     for key in ["CACHE", "CONFIG", "DATA"]:
         os.environ[f"HELM_{key}_HOME"] = str(temp / key.lower())
     fixture = yaml.safe_load((CHART / "pilot.example.yaml").read_text())
     one = render("field-content", CHART, NAMESPACE, CHART / "pilot.example.yaml")
+    check_ai_bootstrap(one)
     sources = {o["spec"]["source"]["helm"]["releaseName"]: o["spec"]["source"]
                for o in one if o["kind"] == "Application"}
     assert sources["edge"]["repoURL"] == sources["hub"]["repoURL"]
@@ -142,6 +173,7 @@ def main(temp):
     assert rejected.returncode and "existingMaaSSecret" in rejected.stderr
     fixture["existingMaaSSecret"] = "seat-maas"
     two = render("field-content", CHART, NAMESPACE, write_values(values, fixture))
+    check_ai_bootstrap(two)
     assert all(o["kind"] != "Secret" for o in two)
     for n in (1, 2):
         ns = f"adnr-demo-user{n}"

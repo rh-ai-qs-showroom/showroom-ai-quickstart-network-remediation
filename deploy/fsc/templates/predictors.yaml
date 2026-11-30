@@ -8,6 +8,8 @@ metadata:
   name: {{ $name }}
   namespace: {{ $hub }}
   annotations:
+    # The enable-ai hook registers this API during the first parent sync.
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
     serving.kserve.io/deploymentMode: RawDeployment
     sidecar.istio.io/inject: "false"
 spec:

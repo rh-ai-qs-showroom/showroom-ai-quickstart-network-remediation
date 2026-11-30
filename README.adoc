@@ -31,8 +31,10 @@ This pilot uses hosted MaaS, mock AAP and mock ServiceNow. Ansible Lightspeed is
 |Deploy Showroom |Enabled
 |===
 
-For the first order, the platform owner must set both `spec.components.llamastackoperator.managementState` and `spec.components.kserve.managementState` to `Managed` on the existing DataScienceCluster. If Argo CD tried to sync before the APIs became available, refresh and sync `field-content` once the operators are ready.
-The CNV base defaults both components to `Removed`. Verify that their APIs are served, a default dynamic storage class is available, and the cluster can pull the images and pinned model checkpoints.
+Select the OpenShift AI base when ordering. Once per parent sync, the `adnr-<guid>-enable-ai` Job in `openshift-gitops` enables KServe and the Llama Stack operator on the existing `default-dsc`.
+Argo CD waits for the two component readiness conditions and the `serving.kserve.io/v1beta1` and `llamastack.io/v1alpha1` workload APIs before deploying learner resources.
+Already-managed components are reused. These cluster-wide settings persist when the pilot is removed.
+If startup fails, check the Job logs for the pending component or API. The order also needs a default dynamic storage class and access to the application images and model checkpoints.
 The app images use `quay.io/rh-ai-quickstart` at tag `0.1.5`. RAN remediation uses `hub-ran-remediation-service`; both predictors use `noc-ran-ml-service`.
 The Network sizing baseline is 8 vCPU, 32 GiB RAM and 100 GB dynamic storage. Reserve additional capacity for OpenShift AI and RAN.
 See the link:https://github.com/rhpds/ai_workloads/blob/ocp-field-asset-cnv-2.0.0/roles/ocp4_workload_openshift_ai/defaults/main.yml[CNV role defaults] and the link:https://github.com/rh-ai-quickstart/ai-driven-network-remediation#requirements[upstream requirements].
@@ -56,6 +58,7 @@ The verification script fetches the configured upstream revision and chart depen
 ----
 helm lint deploy/fsc -f deploy/fsc/pilot.example.yaml
 helm template field-content deploy/fsc -n openshift-gitops -f deploy/fsc/pilot.example.yaml
+python3 deploy/test-enable-ai.py
 uv run --script deploy/verify-fsc.py
 ----
 
