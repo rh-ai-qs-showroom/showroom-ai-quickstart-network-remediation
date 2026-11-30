@@ -54,6 +54,7 @@
       until:
         - rollout.json.status.observedGeneration | default(0) | int >= changed.json.metadata.generation | int
         - rollout.json.status.updatedReplicas | default(0) | int == changed.json.spec.replicas | int
+        - rollout.json.status.replicas | default(0) | int == changed.json.spec.replicas | int
         - rollout.json.status.availableReplicas | default(0) | int >= changed.json.spec.replicas | int
       retries: 40
       delay: 3

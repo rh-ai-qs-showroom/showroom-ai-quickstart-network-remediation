@@ -73,6 +73,7 @@ helm lint deploy/fsc -f deploy/fsc/pilot.example.yaml
 helm template field-content deploy/fsc -n openshift-gitops -f deploy/fsc/pilot.example.yaml
 python3 deploy/test-enable-ai.py
 python3 deploy/test-aap.py
+uv run --script deploy/test-playbooks.py
 uv run --script deploy/verify-fsc.py
 ----
 

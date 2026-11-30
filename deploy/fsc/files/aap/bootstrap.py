@@ -58,19 +58,19 @@ def seat_identity(admin, url, username, password, org, role):
     return identity
 
 
-def verify_token(url, token, seat):
-    api = API(url, token)
-    users = api.request("GET", "/api/controller/v2/me/")["results"]
-    if not users:
-        return False
-    me, = users
+def controller_scope(api, username, organization):
+    users = api.request("GET", PREFIX + "me/")["results"]
     orgs = api.listing("organizations")
-    if not orgs:
-        return False
-    if (me["username"] != seat or me["is_superuser"] or me["is_system_auditor"] or
-            [org["name"] for org in orgs] != [seat]):
-        raise ValueError("Controller token must have access to exactly the assigned organization")
-    return True
+    if not users or not orgs:
+        return None
+    if (len(users) != 1 or users[0]["username"] != username or users[0]["is_superuser"] or
+            users[0]["is_system_auditor"] or [org["name"] for org in orgs] != [organization]):
+        raise ValueError("Controller identity must have access to exactly the assigned organization")
+    return orgs[0]["id"], users[0]["id"]
+
+
+def verify_token(url, token, seat):
+    return controller_scope(API(url, token), seat, seat)
 
 
 def main():
@@ -98,17 +98,8 @@ def main():
 
     # Gateway and controller primary keys can differ. Resolve both objects
     # inside the controller before granting its read-only organization role.
-    def viewer_scope():
-        me = viewer_api.request("GET", PREFIX + "me/")["results"]
-        orgs = admin.listing("organizations", name=seat)
-        if not me or not orgs:
-            return None
-        if (len(me) != 1 or me[0]["username"] != viewer or me[0]["is_superuser"] or
-                me[0]["is_system_auditor"] or [o["name"] for o in orgs] != [seat]):
-            raise ValueError("Unexpected viewer scope")
-        return orgs[0]["id"], me[0]["id"]
-
-    controller_org, controller_user = wait_for(viewer_scope, "controller viewer membership")
+    controller_org, controller_user = wait_for(lambda: controller_scope(viewer_api, viewer, seat),
+                                               "controller viewer membership")
     grant_role(admin, PREFIX, "Organization Audit", controller_org, controller_user)
     kube.request("PATCH", f"/api/v1/namespaces/{seat}/secrets/adnr-aap-console",
                  {"stringData": {"url": url, "username": viewer, "password": passwords["viewer-password"]}}, MERGE)

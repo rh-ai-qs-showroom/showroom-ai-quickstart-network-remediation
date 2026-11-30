@@ -202,12 +202,21 @@ class GatewayTests(unittest.TestCase):
             bootstrap.seat_org(admin, "seat-a")
         admin.request.assert_not_called()
 
+    def test_never_publish_viewer_credential_with_cross_seat_scope(self):
+        viewer = Mock()
+        viewer.request.return_value = {"results": [{"id": 5, "username": "seat-a-viewer", "is_superuser": False,
+                                                    "is_system_auditor": False}]}
+        viewer.listing.return_value = [{"name": "seat-a", "id": 1}, {"name": "seat-b", "id": 2}]
+        with self.assertRaisesRegex(ValueError, "assigned organization"):
+            bootstrap.controller_scope(viewer, "seat-a-viewer", "seat-a")
+        viewer.listing.assert_called_once_with("organizations")
+
     def test_only_release_token_after_expected_controller_scope_appears(self):
         with patch.object(bootstrap, "API") as client:
             api = client.return_value
-            api.request.return_value = {"results": [{"username": "seat-a", "is_superuser": False,
+            api.request.return_value = {"results": [{"username": "seat-a", "id": 2, "is_superuser": False,
                                                      "is_system_auditor": False}]}
-            api.listing.side_effect = [[], [{"name": "seat-a"}], [{"name": "seat-b"}]]
+            api.listing.side_effect = [[], [{"name": "seat-a", "id": 21}], [{"name": "seat-b", "id": 22}]]
             check = lambda: bootstrap.verify_token("https://aap.invalid", "test-token", "seat-a")
             self.assertFalse(check())
             self.assertTrue(check())
