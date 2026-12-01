@@ -1,5 +1,6 @@
 = Module 1: Explore the applications and check readiness
 :page-aliases: 04-readiness.adoc
+include::partial$seat-namespaces.adoc[]
 
 Locate the controls and check dependencies before triggering an incident.
 
