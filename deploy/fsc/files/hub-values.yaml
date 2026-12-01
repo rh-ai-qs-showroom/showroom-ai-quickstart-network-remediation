@@ -25,6 +25,8 @@ global:
         tag: {{ $tag | quote }}
 
 llama-stack:
+  managedByOperator: false
+  fullnameOverride: llamastack-service
   models:
     adnr-llm:
       enabled: true
@@ -32,14 +34,6 @@ llama-stack:
       url: {{ .Values.litemaas.apiUrl | quote }}
       id: {{ .Values.litemaas.model | quote }}
       apiToken: "${env.ADNR_MAAS_API_KEY}"
-  env:
-    - name: RUN_CONFIG_PATH
-      value: /app-config/config.yaml
-    - name: ADNR_MAAS_API_KEY
-      valueFrom:
-        secretKeyRef:
-          name: {{ .Values.existingMaaSSecret | default "adnr-maas" | quote }}
-          key: api-key
   mcp-servers:
     noc-openshift: {uri: "http://mcp-noc-openshift:8000/mcp"}
     noc-aap: {uri: "http://mcp-noc-aap:8000/mcp"}

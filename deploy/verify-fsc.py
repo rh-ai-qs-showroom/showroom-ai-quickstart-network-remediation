@@ -3,10 +3,12 @@
 # ///
 """Render the FSC parent and its actual child charts without a cluster."""
 from base64 import b64decode
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 import subprocess
 import tempfile
 from pathlib import Path
+from threading import Thread
 
 import yaml
 
@@ -59,28 +61,50 @@ def check_seat_access(objects, hub, resources):
                for rule in role["rules"] if "deployments" in rule["resources"])
 
 
+def app_sources(app):
+    spec = app["spec"]
+    return spec["sources"] if "sources" in spec else [spec["source"]]
+
+
 def check_seat(objects, namespace, secret_name, temp, charts, real=False):
     project = next(o["spec"] for o in objects if o["kind"] == "AppProject" and o["metadata"]["name"] == namespace)
     destinations = {d["namespace"] for d in project["destinations"]}
     assert destinations == {namespace, namespace + "-edge"}
     apps = [o for o in objects if o["kind"] == "Application" and o["spec"]["project"] == namespace]
-    assert {a["spec"]["source"]["helm"]["releaseName"] for a in apps} == ({"edge", "hub", "mcp", "cpu"} if real else {"edge", "hub", "mcp"})
+    assert {app_sources(a)[0]["helm"]["releaseName"] for a in apps} == ({"edge", "hub", "mcp", "cpu"} if real else {"edge", "hub", "mcp"})
     resources = {}
     for app in apps:
-        spec = app["spec"]
-        source = spec["source"]
-        dest = spec["destination"]["namespace"]
-        assert dest in destinations and source["repoURL"] in project["sourceRepos"]
-        name = source["helm"]["releaseName"]
-        assert "offline-test-only" not in source["helm"]["values"]
-        values = temp / f"{namespace}-{name}.yaml"
-        values.write_text(source["helm"]["values"])
-        for obj in render(name, charts[name], dest, values):
-            ns = obj["metadata"].get("namespace", dest)
-            key = (obj["kind"], ns, obj["metadata"]["name"])
-            assert ns == dest and key not in resources, key
-            assert obj["kind"] not in {"Namespace", "ClusterRole", "ClusterRoleBinding"}, key
-            resources[key] = obj
+        dest = app["spec"]["destination"]["namespace"]
+        sources = app_sources(app)
+        name = sources[0]["helm"]["releaseName"]
+        assert len(sources) == (2 if name == "hub" else 1)
+        for index, source in enumerate(sources):
+            assert dest in destinations and source["repoURL"] in project["sourceRepos"]
+            assert source["helm"]["releaseName"] == name
+            chart = charts["llama-stack"] if index else charts[name]
+            values = temp / f"{namespace}-{name}-{index}.yaml"
+            helm = source["helm"]
+            if index:
+                assert source["path"].endswith("/llama-stack")
+                write_values(values, helm["valuesObject"])
+            else:
+                values.write_text(helm["values"])
+            assert "offline-test-only" not in values.read_text()
+            rendered = render(name, chart, dest, values)
+            if index:
+                assert len(rendered) == 1
+            for obj in rendered:
+                ns = obj["metadata"].get("namespace", dest)
+                key = (obj["kind"], ns, obj["metadata"]["name"])
+                assert ns == dest
+                assert obj["kind"] not in {"Namespace", "ClusterRole", "ClusterRoleBinding"}, key
+                if index:
+                    # Argo CD keeps the last source when both generate the same resource.
+                    assert key == ("Deployment", namespace, "llamastack-service")
+                    assert key in resources
+                else:
+                    assert key not in resources, key
+                resources[key] = obj
 
     for mcp in ["openshift", "kafka", "aap", "servicenow"]:
         for kind in ["Service", "Deployment"]:
@@ -122,10 +146,23 @@ def check_seat(objects, namespace, secret_name, temp, charts, real=False):
     assert ("Deployment", namespace + "-edge", "edge-nginx") in resources
     kafka = resources["StatefulSet", namespace, "kafka"]["spec"]
     assert kafka["volumeClaimTemplates"][0]["spec"].get("storageClassName") is None
-    distribution = next(o for (k, _, _), o in resources.items() if k == "LlamaStackDistribution")
-    assert {"secretKeyRef": {"name": secret_name, "key": "api-key"}} in [
-        env.get("valueFrom") for env in distribution["spec"]["server"]["containerSpec"]["env"]
-    ]
+    assert all(kind != "LlamaStackDistribution" for kind, _, _ in resources)
+    llama = resources["Deployment", namespace, "llamastack-service"]["spec"]
+    service = resources["Service", namespace, "llamastack-service"]["spec"]
+    assert service["selector"] == llama["selector"]["matchLabels"]
+    assert all(llama["template"]["metadata"]["labels"][k] == v for k, v in service["selector"].items())
+    assert ("PersistentVolumeClaim", namespace, "llama-stack-data") in resources
+    config = resources["ConfigMap", namespace, "run-config"]["data"]["config.yaml"]
+    provider = next(p for p in yaml.safe_load(config)["providers"]["inference"] if p["provider_id"] == "adnr-llm")
+    assert provider["config"]["api_token"] == "${env.ADNR_MAAS_API_KEY}"
+    assert provider["config"]["tls_verify"] is True
+    pods = llama["template"]["spec"]
+    [probe] = pods["initContainers"]
+    assert probe["name"] == "wait-for-models"
+    for container in [probe, *pods["containers"]]:
+        binding = next(e for e in container["env"] if e["name"] == "ADNR_MAAS_API_KEY")
+        assert binding["valueFrom"] == {"secretKeyRef": {"name": secret_name, "key": "api-key"}}
+    assert ("Secret", namespace, secret_name) not in resources
     predictors = [o for o in objects if o["kind"] == "InferenceService" and o["metadata"]["namespace"] == namespace]
     tasks = set()
     for obj in predictors:
@@ -161,12 +198,46 @@ def check_ai_bootstrap(objects):
         "apiGroups": ["datasciencecluster.opendatahub.io"], "resources": ["datascienceclusters"],
         "resourceNames": ["default-dsc"], "verbs": ["get", "patch"],
     }
+    assert auth["ClusterRole"]["rules"][1] == {
+        "nonResourceURLs": ["/apis/serving.kserve.io/v1beta1"], "verbs": ["get"],
+    }
     assert all(o["kind"] != "DataScienceCluster" for o in objects)
     for obj in objects:
         if obj["kind"] in ("Application", "InferenceService"):
             assert wave(obj) > wave(job)
         if obj["kind"] == "InferenceService":
             assert obj["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == "SkipDryRunOnMissingResource=true"
+
+
+def check_model_probe(command):
+    requests = []
+    fixture_key = "fixture-seat-key"
+
+    class MaaS(BaseHTTPRequestHandler):
+        def do_GET(self):
+            authenticated = self.headers.get("Authorization") == f"Bearer {fixture_key}"
+            requests.append((self.path, authenticated))
+            # Simulate a late MaaS endpoint, then accept a correctly authenticated retry.
+            status = 503 if len(requests) == 1 else (200 if authenticated else 401)
+            self.send_response(status)
+            self.end_headers()
+
+        def log_message(self, *_):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), MaaS) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            subprocess.run(command, env={
+                **os.environ, "MAAS_URL": f"http://127.0.0.1:{server.server_port}/v1/",
+                "ADNR_MAAS_API_KEY": fixture_key, "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
+            }, timeout=15, capture_output=True, check=True)
+        finally:
+            server.shutdown()
+            worker.join()
+    assert requests == [("/v1/models", True), ("/v1/models", True)]
+    print("The rendered MaaS probe authenticated and retried after a 503.")
 
 
 def main(temp):
@@ -176,13 +247,19 @@ def main(temp):
     fixture = yaml.safe_load((CHART / "pilot.example.yaml").read_text())
     one = render("field-content", CHART, NAMESPACE, CHART / "pilot.example.yaml")
     check_ai_bootstrap(one)
-    sources = {o["spec"]["source"]["helm"]["releaseName"]: o["spec"]["source"]
-               for o in one if o["kind"] == "Application"}
+    apps = {app_sources(o)[0]["helm"]["releaseName"]: app_sources(o)
+            for o in one if o["kind"] == "Application"}
+    sources = {name: app[0] for name, app in apps.items()}
+    overlay = apps["hub"][1]
+    assert overlay["repoURL"] == fixture["gitops"]["repoURL"]
+    assert overlay["targetRevision"] == fixture["gitops"]["revision"]
+    assert overlay["path"] == fixture["gitops"]["path"] + "/llama-stack"
     assert sources["edge"]["repoURL"] == sources["hub"]["repoURL"]
     assert sources["edge"]["targetRevision"] == sources["hub"]["targetRevision"]
     repo = temp / "quickstart"
     sha = checkout(sources["hub"], repo)
     charts = {name: repo / sources[name]["path"] for name in ["hub", "edge"]}
+    charts["llama-stack"] = CHART / "llama-stack"
     mcp = sources["mcp"]
     run("helm", "repo", "add", "ai-architecture-charts", mcp["repoURL"])
     run("helm", "dependency", "build", charts["hub"])
@@ -190,6 +267,10 @@ def main(temp):
         "--untar", "--untardir", temp)
     charts["mcp"] = temp / mcp["chart"]
     check_seat(one, "adnr-demo-user1", "adnr-maas", temp, charts)
+    overlay_values = write_values(temp / "llama-stack.yaml", overlay["helm"]["valuesObject"])
+    [llama] = render("hub", charts["llama-stack"], "adnr-demo-user1", overlay_values)
+    [probe] = llama["spec"]["template"]["spec"]["initContainers"]
+    check_model_probe(probe["command"])
     owned = [o for o in one if o["kind"] == "Secret"]
     assert [(o["metadata"]["name"], o["metadata"]["namespace"]) for o in owned] == [("adnr-maas", "adnr-demo-user1")]
 

@@ -32,16 +32,19 @@ Select the CNV *Ansible Automation Platform* base to run real remediation jobs a
 |Deploy Showroom |Enabled
 |===
 
-Select the OpenShift AI base when ordering. Once per parent sync, the `adnr-<guid>-enable-ai` Job in `openshift-gitops` enables KServe and the Llama Stack operator on the existing `default-dsc`.
-Argo CD waits for the two component readiness conditions and the `serving.kserve.io/v1beta1` and `llamastack.io/v1alpha1` workload APIs before deploying learner resources.
-Already-managed components are reused. These cluster-wide settings persist when the pilot is removed.
-If startup fails, check the Job logs for the pending component or API. The order also needs a default dynamic storage class and access to the application images and model checkpoints.
+Select the OpenShift AI base when ordering. Once per parent sync, the `adnr-<guid>-enable-ai` Job in `openshift-gitops` enables KServe on the existing `default-dsc`.
+Argo CD waits for the `KserveReady` condition and the `serving.kserve.io/v1beta1` InferenceService API before deploying learner resources.
+KServe is reused if already managed. This cluster-wide setting persists when the pilot is removed.
+If KServe startup fails, check the Job logs for the pending condition or API. The order also needs a default dynamic storage class and access to the application images and model checkpoints.
 The app images use `quay.io/rh-ai-quickstart` at tag `0.1.5`. RAN remediation uses `hub-ran-remediation-service`; both predictors use `noc-ran-ml-service`.
 The Network sizing baseline is 8 vCPU, 32 GiB RAM and 100 GB dynamic storage. Reserve additional capacity for OpenShift AI and RAN.
 See the link:https://github.com/rhpds/ai_workloads/blob/ocp-field-asset-cnv-2.0.0/roles/ocp4_workload_openshift_ai/defaults/main.yml[CNV role defaults] and the link:https://github.com/rh-ai-quickstart/ai-driven-network-remediation#requirements[upstream requirements].
 
 The FSC Application creates the namespaces, learner access, predictors, and a scoped Argo CD project.
 The common child Applications install `hub/helm` and `edge/helm` from upstream and the pinned `mcp-servers` Helm chart.
+Each hub runs Llama Stack as a Deployment. An additional Helm source from the ordered Showroom revision supplies the Deployment with an authenticated MaaS startup check. The upstream hub chart supplies the Service, run configuration and storage.
+Argo CD reports a `RepeatedResourceWarning` for `Deployment/llamastack-service` because the last source supplies the Deployment it syncs.
+If Llama Stack waits for MaaS, check the `wait-for-models` init container in the learner's hub namespace.
 The upstream hub's top-level dependency build omits its nested Network MCP chart.
 The dedicated MCP Application supplies the OpenShift, Kafka and AAP services. The hub supplies the ServiceNow MCP.
 Record the resolved upstream commit from Argo CD for each order. Set `quickstart.revision` to that commit in a release when repeatability is required.
@@ -79,7 +82,7 @@ uv run --script deploy/verify-fsc.py
 
 === Verify the first order
 
-. In OpenShift GitOps, check `field-content` and the learner's hub, edge and MCP Applications. Confirm sync and health, bound volumes, a ready LlamaStackDistribution and two ready InferenceServices.
+. In OpenShift GitOps, check `field-content` and the learner's hub, edge and MCP Applications. Confirm sync and health, bound volumes, an available `llamastack-service` Deployment and two ready InferenceServices.
 . Sign in as the learner. Open the Showroom link, then the OpenShift console in a separate tab. In the assigned hub project, open the `hub-frontend` and `hub-ran-frontend` Routes.
 . Trigger a Network incident and inspect runbook retrieval and the automation or ticket result. Trigger a RAN fault and verify detection and classification. Capture both incident IDs.
 . On a real-AAP order, confirm the parent completed the `bootstrap` and `provision` hooks. Match a RAN job ID to its successful controller job and to the incident ID in the edge simulator ConfigMap. Trigger the CPU scenario and check the Lightspeed conversation, generated Gitea commit, AAP job and `microservice-b` CPU limit. Record the resolved Git and image revisions.

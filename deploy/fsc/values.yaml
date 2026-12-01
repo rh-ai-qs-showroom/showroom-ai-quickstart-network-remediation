@@ -21,6 +21,10 @@ predictors:
 existingMaaSSecret: ""
 
 # Set by the Shared FSC catalog order.
+gitops:
+  repoURL: ""
+  revision: ""
+  path: ""
 guid: ""
 bases:
   rhoai: false

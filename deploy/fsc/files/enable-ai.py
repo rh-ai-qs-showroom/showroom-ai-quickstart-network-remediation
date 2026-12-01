@@ -1,4 +1,4 @@
-"""Enable the pilot's two components on the FSC-provisioned OpenShift AI 3 DSC."""
+"""Enable KServe on the FSC-provisioned OpenShift AI 3 DataScienceCluster."""
 import json
 import ssl
 import time
@@ -7,11 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 DSC = "/apis/datasciencecluster.opendatahub.io/v2/datascienceclusters/default-dsc"
-COMPONENTS = {"kserve": "KserveReady", "llamastackoperator": "LlamaStackOperatorReady"}
-APIS = {
-    "/apis/serving.kserve.io/v1beta1": "inferenceservices",
-    "/apis/llamastack.io/v1alpha1": "llamastackdistributions",
-}
+KSERVE_API = "/apis/serving.kserve.io/v1beta1"
 SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 
 
@@ -30,30 +26,21 @@ def request(path, patch=None):
 
 def reconcile():
     dsc = request(DSC)
-    current = dsc["spec"].get("components", {})
-    changes = {name: {"managementState": "Managed"} for name in COMPONENTS
-               if current.get(name, {}).get("managementState") != "Managed"}
-    if changes:
-        dsc = request(DSC, {"spec": {"components": changes}})
-        # A release that prunes these fields cannot reconcile the requested components.
-        for name in changes:
-            if dsc["spec"]["components"].get(name, {}).get("managementState") != "Managed":
-                raise RuntimeError(f"default-dsc did not accept spec.components.{name}.managementState")
+    if dsc["spec"].get("components", {}).get("kserve", {}).get("managementState") != "Managed":
+        dsc = request(DSC, {"spec": {"components": {"kserve": {"managementState": "Managed"}}}})
+        if dsc["spec"]["components"].get("kserve", {}).get("managementState") != "Managed":
+            raise RuntimeError("default-dsc did not accept spec.components.kserve.managementState")
     status = dsc.get("status", {})
     observed = status.get("observedGeneration")
     if observed is not None and observed != dsc["metadata"]["generation"]:
         return "default-dsc is reconciling the updated configuration"
     conditions = {c["type"]: c for c in status.get("conditions", [])}
-    pending = []
-    for condition in COMPONENTS.values():
-        result = conditions.get(condition, {})
-        if result.get("status") != "True":
-            pending.append(f"{condition}: {result.get('message') or result.get('reason') or 'pending'}")
-    if not pending:
-        for path, resource in APIS.items():
-            if not any(r["name"] == resource for r in request(path)["resources"]):
-                pending.append(f"{path} does not serve {resource} yet")
-    return ", ".join(pending)
+    kserve = conditions.get("KserveReady", {})
+    if kserve.get("status") != "True":
+        return f"KserveReady: {kserve.get('message') or kserve.get('reason') or 'pending'}"
+    if not any(r["name"] == "inferenceservices" for r in request(KSERVE_API)["resources"]):
+        return f"{KSERVE_API} does not serve inferenceservices yet"
+    return ""
 
 
 def main():
@@ -70,7 +57,7 @@ def main():
         except (URLError, TimeoutError) as error:
             pending = str(error)
         if not pending:
-            print("KServe and Llama Stack are ready and both workload APIs are served.")
+            print("KServe is ready and the InferenceService API is served.")
             return
         if pending != previous:
             print(f"Waiting for OpenShift AI: {pending}", flush=True)

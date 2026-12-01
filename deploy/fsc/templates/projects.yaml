@@ -12,6 +12,7 @@ spec:
   sourceRepos:
     - {{ $.Values.quickstart.repoURL | quote }}
     - {{ $.Values.mcpChart.repository | quote }}
+    - {{ $.Values.gitops.repoURL | quote }}
   destinations:
     - server: https://kubernetes.default.svc
       namespace: {{ $hub }}

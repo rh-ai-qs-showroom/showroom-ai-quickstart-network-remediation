@@ -1,5 +1,9 @@
 # Offline render fixture. FSC supplies these fields on a real order.
 guid: demo
+gitops:
+  repoURL: https://github.com/rh-ai-qs-showroom/showroom-ai-quickstart-network-remediation.git
+  revision: fsc/network-remediation-pilot
+  path: deploy/fsc
 bases: {rhoai: true}
 user: {count: 1}
 multi_user:

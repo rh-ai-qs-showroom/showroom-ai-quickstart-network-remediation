@@ -20,6 +20,26 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ ternary $edge $hub (has $name (list "edge" "cpu")) }}
+  {{- if eq $name "hub" }}
+  sources:
+    - repoURL: {{ $.Values.quickstart.repoURL | quote }}
+      path: hub/helm
+      targetRevision: {{ $.Values.quickstart.revision | quote }}
+      helm:
+        releaseName: hub
+        values: |
+          {{- tpl ($.Files.Get "files/hub-values.yaml") $seat | nindent 10 }}
+    # Argo CD uses the last source for the Deployment. The upstream chart still
+    # owns the Service, run-config ConfigMap and PVC.
+    - repoURL: {{ required "FSC must supply gitops.repoURL" $.Values.gitops.repoURL | quote }}
+      path: {{ printf "%s/llama-stack" (trimSuffix "/" (required "FSC must supply gitops.path" $.Values.gitops.path)) | quote }}
+      targetRevision: {{ required "FSC must supply gitops.revision" $.Values.gitops.revision | quote }}
+      helm:
+        releaseName: hub
+        valuesObject:
+          modelURL: {{ $.Values.litemaas.apiUrl | quote }}
+          modelSecret: {{ $.Values.existingMaaSSecret | default "adnr-maas" | quote }}
+  {{- else }}
   source:
     {{- if eq $name "mcp" }}
     repoURL: {{ $.Values.mcpChart.repository | quote }}
@@ -34,6 +54,7 @@ spec:
       releaseName: {{ $name }}
       values: |
         {{- tpl ($.Files.Get (printf "files/%s-values.yaml" $name)) $seat | nindent 8 }}
+  {{- end }}
   syncPolicy:
     automated:
       prune: true

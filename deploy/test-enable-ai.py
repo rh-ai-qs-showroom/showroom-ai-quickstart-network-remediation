@@ -21,7 +21,7 @@ class EnableAITest(unittest.TestCase):
                 "llamastackoperator": {"managementState": "Removed"},
             }},
             "status": {"observedGeneration": 4, "conditions": [
-                {"type": "KserveReady", "status": "True"},
+                {"type": "KserveReady", "status": "False"},
                 {"type": "LlamaStackOperatorReady", "status": "False"},
             ]},
         }
@@ -37,16 +37,16 @@ class EnableAITest(unittest.TestCase):
                 self.dsc["metadata"]["generation"] += 1
             return self.dsc
         self.assertIsNone(payload)
-        if path == "/apis/serving.kserve.io/v1beta1":
-            return {"resources": [{"name": "inferenceservices"}]}
-        self.assertEqual(path, "/apis/llamastack.io/v1alpha1")
-        return {"resources": [{"name": "llamastackdistributions"}] if self.api_ready else []}
+        self.assertEqual(path, "/apis/serving.kserve.io/v1beta1")
+        return {"resources": [{"name": "inferenceservices"}] if self.api_ready else []}
 
     def test_partial_install_then_repeat_sync(self):
+        self.dsc["spec"]["components"]["kserve"]["managementState"] = "Removed"
+
         def advance():
             self.dsc["status"]["observedGeneration"] = 5
             yield
-            self.dsc["status"]["conditions"][1]["status"] = "True"
+            self.dsc["status"]["conditions"][0]["status"] = "True"
             yield
             self.api_ready = True
             yield
@@ -57,15 +57,19 @@ class EnableAITest(unittest.TestCase):
             self.main()
             self.main()
         self.assertEqual(sleep.call_count, 3)
-        self.assertEqual(self.patches, [{"spec": {"components": {"llamastackoperator": {"managementState": "Managed"}}}}])
+        self.assertEqual(self.patches, [{"spec": {"components": {"kserve": {"managementState": "Managed"}}}}])
+        components = self.dsc["spec"]["components"]
+        self.assertEqual(components["kserve"]["rawDeploymentServiceConfig"], "Headed")
+        self.assertEqual(components["llamastackoperator"], {"managementState": "Removed"})
 
-    def test_both_removed(self):
-        self.dsc["spec"]["components"]["kserve"]["managementState"] = "Removed"
-        with patch.dict(self.main.__globals__, request=self.request):
-            self.assertTrue(self.main.__globals__["reconcile"]())
-        components = self.patches[0]["spec"]["components"]
-        self.assertEqual(components, {k: {"managementState": "Managed"} for k in ("llamastackoperator", "kserve")})
-        self.assertEqual(self.dsc["spec"]["components"]["kserve"]["rawDeploymentServiceConfig"], "Headed")
+    def test_ready_without_legacy_component_or_api(self):
+        del self.dsc["spec"]["components"]["llamastackoperator"]
+        self.dsc["status"]["conditions"] = [{"type": "KserveReady", "status": "True"}]
+        self.api_ready = True
+        with patch.dict(self.main.__globals__, request=self.request), patch("time.sleep") as sleep:
+            self.main()
+        self.assertEqual(self.patches, [])
+        sleep.assert_not_called()
 
     def test_merge_patch_transport(self):
         body = {"spec": {"components": {"kserve": {"managementState": "Managed"}}}}
@@ -83,6 +87,7 @@ class EnableAITest(unittest.TestCase):
             tls.assert_called_once_with(cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
 
     def test_unsupported_patch_fails_with_the_api_reason(self):
+        self.dsc["spec"]["components"]["kserve"]["managementState"] = "Removed"
         error = HTTPError("https://cluster/default-dsc", 422, "Rejected", {}, BytesIO(json.dumps(
             {"message": "Unsupported component"}).encode()))
         with patch.dict(self.main.__globals__, request=Mock(side_effect=[self.dsc, error])), \
