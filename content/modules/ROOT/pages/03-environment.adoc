@@ -25,17 +25,6 @@ The LokiStack integration is not used in these exercises. A `Partial data` warni
 * You can locate the scenario controls, and required integrations are available.
 * Workflow containers and both predictors are ready.
 
-[#fsc-pilot]
-== Shared FSC pilot: Verify one Network and one RAN incident
-
-If you are testing an FSC order, use your numbered learner account for these checks.
-
-. In the Network dashboard, select *Trigger CrashLoop Demo*. Record the incident ID. Find the matching *Incident Timeline* card and record the investigation result and any AAP job or ServiceNow ticket ID.
-. In your hub project, open the Network agent pod logs. Use the incident time to locate the runbook retrieval and diagnosis entries. If the logs show a search error or a missing vector store, report it with the incident ID.
-. In the RAN dashboard under *Demo Mode*, select *Antenna Failure*. Record the incident ID and find it under *Recent Anomalies*. Record the actual classification and explanation.
-. On an order with the AAP base, look for the RAN job ID and check the `adnr-ran-state` ConfigMap in your edge project for the incident ID. Ask the facilitator to match the job in the controller if you do not have console access.
-. Give both incident IDs and any failed check to the facilitator. For the mock profile this completes the pilot. With real AAP, continue to the automation exercises.
-
 == Exercise 2: Locate automation and its targets
 
 . In `{edge_namespace}`, find *Workloads → Deployments → edge-nginx*. Under *Workloads → ConfigMaps*, locate `adnr-ran-state`, which records RAN simulator actions.

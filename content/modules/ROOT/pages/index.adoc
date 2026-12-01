@@ -7,11 +7,6 @@ An alert alone does not tell you whether automation is appropriate: you need obs
 This quickstart brings investigation, AI-assisted diagnosis, and automation together so operators can follow an incident from its first signal to a recorded outcome.
 This walkthrough introduces the components and guides you through the Network and radio access network (RAN) dashboards.
 
-[NOTE]
-====
-The Shared FSC pilot covers dashboard access, runbook retrieval, Network incidents, and RAN detection and classification. Orders with the CNV AAP base use real AAP and Ansible Lightspeed. Other orders simulate AAP. ServiceNow tickets are simulated in both profiles. After signing in, follow the xref:03-environment.adoc#fsc-pilot[Shared FSC pilot checks].
-====
-
 == What you will learn
 
 * Follow an incident from investigation and runbook retrieval to an automation decision.
