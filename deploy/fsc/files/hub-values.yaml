@@ -107,10 +107,11 @@ telco:
     ranFrontend: noc-ran-frontend
   ranAnomalyDetector:
     env:
-      detectInferenceUrl: http://ran-ml-service-predictor/v1/detect
+      # Headless predictor Services resolve directly to the pod's listening port.
+      detectInferenceUrl: http://ran-ml-service-predictor:8080/v1/detect
   ranRcaService:
     env:
-      classifyInferenceUrl: http://ran-rca-ml-service-predictor/v1/classify
+      classifyInferenceUrl: http://ran-rca-ml-service-predictor:8080/v1/classify
       graniteModelName: {{ $model | quote }}
   ranChatbotService:
     env:

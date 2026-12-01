@@ -8,6 +8,3 @@ asciidoc:
     experimental: true
     page-pagination: ''
     lab-duration: 90 minutes
-    # Shared FSC supplies guid and user separately for each Showroom.
-    app_namespace: "adnr-{guid}-{user}"
-    edge_namespace: "adnr-{guid}-{user}-edge"

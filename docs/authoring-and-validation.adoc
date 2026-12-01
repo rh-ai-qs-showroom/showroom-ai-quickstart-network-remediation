@@ -26,7 +26,7 @@ The `showroom:create-lab` and `showroom:verify-content` skills guide authoring a
 |ServiceNow |Network-only mock retained for escalation
 |Models |External MaaS through Llama Stack, plus both CPU Mantis predictors
 |Documents |Network runbooks and RAN documentation ingested and ready for retrieval
-|Authentication |OpenShift authentication on both dashboards; AAP console access supplied in service details
+|Authentication |OpenShift credentials from the learner's private RHDP lab details and AAP viewer credentials from the assigned hub's `adnr-aap-console` Secret
 |===
 
 For Shared FSC, the catalog sets `bases.aap`. The Showroom chart enables Ansible Lightspeed, Gitea, controller provisioning and the CPU exercise on an AAP order. The independent fast-path healer runs only on mock orders.
@@ -36,7 +36,7 @@ Learner instructions use the recorded job ID and the template's recognizable suf
 
 == Runtime access contract
 
-Shared FSC supplies `guid` and `user`. The guide derives the hub and edge project names from them. Other deployments can supply explicit values for these attributes.
+Shared FSC supplies `guid`, `user`, `openshift_cluster_ingress_domain`, `openshift_console_url`, and, with the AAP base selected, `aap_controller_web_url`. The guide derives the hub and edge project names and dashboard links from these values. Other deployments can supply explicit overrides.
 
 [cols="1,2",options="header"]
 |===
@@ -44,19 +44,16 @@ Shared FSC supplies `guid` and `user`. The guide derives the hub and edge projec
 |app_namespace |Application namespace
 |edge_namespace |Edge workload and RAN simulator namespace
 |openshift_console_url |Optional OpenShift console link
-|network_dashboard_url |Optional authenticated Network route link; otherwise locate `hub-frontend` in Routes
-|ran_dashboard_url |Optional authenticated RAN route link; otherwise locate `hub-ran-frontend` in Routes
-|aap_console_url |Optional AAP console link; service details must also supply access and credentials
+|network_dashboard_url |Override for the authenticated Network route link
+|ran_dashboard_url |Override for the authenticated RAN route link
+|aap_console_url |Override for the AAP gateway link
 |===
 
-Keep credentials in private service details and Kubernetes Secrets.
-The learner has read-only OpenShift access; Module 4 uses the incident card and available agent logs to review escalation evidence. The dashboard does not expose mock ticket details.
-AAP access must allow inspection of the relevant templates, jobs, parameters, and output.
+Showroom serves the guide and tab configuration as public assets. At the catalog workload, set `ocp4_workload_showroom_terminal_type: ""` to disable the terminal backend, set `automountServiceAccountToken: false` on the Showroom pod, and allowlist the non-secret runtime inputs listed above. Keep OpenShift passwords in the learner's private RHDP lab details. Give the learner `get` access to their named `adnr-aap-console` Secret and link directly to its details page. The AAP viewer has organization-scoped audit access to job templates, parameters, and output.
 
-`ui-config.yml` enables split view with the FSC terminal at `/terminal`. The learner opens the OpenShift console in a separate tab.
-Use fully resolved access URLs when adding application or AAP tabs.
-Do not assume arbitrary AsciiDoc attributes expand in `ui-config.yml`.
-Validate OAuth on the console and dashboard links with the assigned learner identity.
+`ui-config.yml` uses Nookbag's deployment variables `${GUID}`, `${USER}`, and `${DOMAIN}` for the right-pane tabs. Learners sign in from the top-level dashboard and AAP links before using the panes. For an order without AAP or with a custom gateway hostname, override the AAP tab in the Showroom deployment configuration.
+
+The OpenShift shortcut opens the hub pods in a browser tab because the standard console denies framing. An order that explicitly enables the RHDP `ocp4_workload_ocp_console_embed` workload can set that shortcut to an embedded tab. Check the role's ingress and OAuth configuration before enabling it on a shared cluster.
 
 == Architecture illustration
 

@@ -1,6 +1,7 @@
 = Module 5: Follow the RAN workflow
 :toc: macro
 :toclevels: 1
+include::partial$seat-namespaces.adoc[]
 
 An operator investigating a radio fault needs to distinguish an unusual signal from a diagnosis and an action. In this module, follow one KPI sample through those three decisions.
 

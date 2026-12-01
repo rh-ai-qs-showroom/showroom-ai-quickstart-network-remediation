@@ -4,6 +4,7 @@
 """Render the FSC parent and its actual child charts without a cluster."""
 from base64 import b64decode
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
 import os
 import subprocess
 import tempfile
@@ -47,7 +48,7 @@ def check_seat_access(objects, hub, resources):
     assert policies[hub, "hub-internal"]["ingress"] == [{"from": [{"podSelector": {}}]}]
     routes = policies[hub, "dashboard-routes"]
     assert routes["ingress"] == [{
-        "from": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "openshift-ingress"}}}],
+        "from": [{"namespaceSelector": {"matchLabels": {"policy-group.network.openshift.io/ingress": ""}}}],
         "ports": [{"protocol": "TCP", "port": 8888}],
     }]
     selector = routes["podSelector"]["matchExpressions"][0]
@@ -55,6 +56,10 @@ def check_seat_access(objects, hub, resources):
         pod = resources["Deployment", hub, name]["spec"]["template"]
         assert pod["metadata"]["labels"][selector["key"]] in selector["values"]
         assert resources["Service", hub, name]["spec"]["ports"][0]["targetPort"] == 8888
+        oauth = next(container for container in pod["spec"]["containers"] if container["name"] == "oauth-proxy")
+        prefix = "--openshift-sar="
+        review = next(arg.removeprefix(prefix) for arg in oauth["args"] if arg.startswith(prefix))
+        assert json.loads(review) == {"resource": "namespaces", "verb": "get", "resourceName": hub}
     role = next(o for o in objects if o["kind"] == "Role" and
                 o["metadata"]["namespace"] == edge and o["metadata"]["name"] == "adnr-network-mcp")
     assert any(rule.get("resourceNames") == ["edge-nginx"] and {"patch", "watch"} <= set(rule["verbs"])
@@ -164,14 +169,23 @@ def check_seat(objects, namespace, secret_name, temp, charts, real=False):
         assert binding["valueFrom"] == {"secretKeyRef": {"name": secret_name, "key": "api-key"}}
     assert ("Secret", namespace, secret_name) not in resources
     predictors = [o for o in objects if o["kind"] == "InferenceService" and o["metadata"]["namespace"] == namespace]
+    consumers = {
+        "detect": ("hub-ran-anomaly-detector", "DETECT_INFERENCE_URL"),
+        "classify": ("hub-ran-rca-service", "CLASSIFY_INFERENCE_URL"),
+    }
     tasks = set()
     for obj in predictors:
         container = obj["spec"]["predictor"]["containers"][0]
         assert container["image"] == "quay.io/rh-ai-quickstart/noc-ran-ml-service:0.1.5"
-        env = {e["name"]: e["value"] for e in container["env"]}
-        tasks.add(env["TASK"])
-        assert len(env["STORAGE_URI"].split(":")[-1]) == 40
-    assert tasks == {"detect", "classify"}
+        predictor_env = {e["name"]: e["value"] for e in container["env"]}
+        task = predictor_env["TASK"]
+        tasks.add(task)
+        assert len(predictor_env["STORAGE_URI"].split(":")[-1]) == 40
+        name = obj["metadata"]["name"]
+        port = next(p["containerPort"] for p in container["ports"] if p["name"] == "http")
+        deployment, key = consumers[task]
+        assert env(deployment)[key] == f"http://{name}-predictor:{port}/v1/{task}"
+    assert tasks == set(consumers)
     check_seat_access(objects, namespace, resources)
     return len(resources)
 
@@ -321,7 +335,7 @@ def main(temp):
     rejected = subprocess.run(["helm", "template", "field-content", CHART, "-f", write_values(values, fixture)],
                               text=True, capture_output=True)
     assert rejected.returncode and "llama-scout-17b" in rejected.stderr
-    print(f"Single-seat and two-seat renders passed against upstream {sha}.")
+    print(f"Single-seat and two-seat renders passed against quickstart revision {sha}.")
 
 
 if __name__ == "__main__":

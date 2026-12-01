@@ -1,6 +1,7 @@
 = Module 2: Follow the Network happy path
 :toc: macro
 :toclevels: 1
+include::partial$seat-namespaces.adoc[]
 
 You are the on-call engineer reviewing a proposed response to a stalled nginx worker. Follow one incident from its demo alert to an Ansible Automation Platform (AAP) job. The intended happy path selects an existing restart playbook and restarts the lab's nginx deployment.
 

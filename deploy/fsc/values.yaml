@@ -1,12 +1,13 @@
 quickstart:
-  repoURL: https://github.com/rh-ai-quickstart/ai-driven-network-remediation.git
-  revision: main
+  # Pin the public fork carrying the pilot's dashboard OAuth and Gitea fixes.
+  repoURL: https://github.com/pzhao0/ai-driven-network-remediation.git
+  revision: f4e56017a8f4276755a33c1a3d31dc66a2181453
 
 images:
   registry: quay.io/rh-ai-quickstart
   tag: "0.1.5"
 
-# main's hub chart has a nested dependency that Argo's top-level Helm
+# The hub chart has a nested dependency that Argo's top-level Helm
 # dependency build does not fetch. Install the three Network MCPs separately.
 mcpChart:
   repository: https://rh-ai-quickstart.github.io/ai-architecture-charts

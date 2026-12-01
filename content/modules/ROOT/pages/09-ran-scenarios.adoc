@@ -1,4 +1,5 @@
 = Module 6: Explore RAN scenarios
+include::partial$seat-namespaces.adoc[]
 :toc: macro
 :toclevels: 1
 
