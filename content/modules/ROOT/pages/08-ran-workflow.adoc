@@ -44,8 +44,8 @@ The antenna failure button publishes a sample KPI window. If the predictors clas
 . Under *Demo Mode*, click *Antenna Failure* once.
 . Record the returned *Incident*, scenario, *Topic*, and *Offset*. These identify the injected sample and its Kafka publication. They do not yet demonstrate successful detection or remediation.
 +
-.The antenna failure trigger publishes incident `44227123` at offset `6`.
-image::ran-antenna-trigger.png[Antenna failure demo trigger showing incident 44227123 and Kafka offset 6,link=self,window=blank]
+.Example antenna failure trigger.
+image::ran-antenna-trigger.png[Antenna failure demo trigger showing the incident ID and Kafka offset,link=self,window=blank]
 +
 . Wait for the dashboard to refresh. Find that exact incident ID under *Recent Anomalies*. Processing is asynchronous; the trigger's timing hint is not a completion guarantee.
 
@@ -60,8 +60,8 @@ image::ran-antenna-trigger.png[Antenna failure demo trigger showing incident 442
 . Read *LLM Explanation* and *Recommended Fix*. Note one KPI or documentation reference used to explain the fault. If no reference is present, record that limitation instead of supplying one yourself.
 . Inspect *Job*, *Job outcome*, *Job ID*, and *Job result* as they appear. For an `Antenna Failure` classification, the mapping selects `ran-cell-recovery`.
 +
-.The antenna failure card marks incident `44227123` as remediated after AAP job `26` succeeds.
-image::ran-antenna-incident.png[Antenna failure incident card showing the Remediated badge and successful ran-cell-recovery job 26,link=self,window=blank]
+.Example antenna failure incident with a successful AAP job.
+image::ran-antenna-incident.png[Antenna failure incident card showing the Remediated badge and a successful ran-cell-recovery job,link=self,window=blank]
 . In *RAN Chat*, enter `Explain incident YOUR-INCIDENT-ID and its recommended fix`, replacing the placeholder with your ID. Check that the response refers to your incident. Compare its explanation with the card, and record the model source displayed beneath the chat.
 . If a job ID is present, open that job in the *AAP console*. Check its template, incident variables, output, and status. The template name may include a prefix before `ran-cell-recovery`. If no job was launched, record the displayed failure stage.
 . If a job ran, inspect `adnr-ran-state` under *Workloads → ConfigMaps* in `{edge_namespace}`. For a successful run, check that `status` is `healthy`, `incident_id` matches this run, and `last_action` matches the selected action. For `Antenna Failure`, expect `ran-cell-recovery`.
