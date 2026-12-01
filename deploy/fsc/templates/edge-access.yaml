@@ -23,12 +23,10 @@ rules:
     resources: [deployments]
     resourceNames: [edge-nginx]
     verbs: [patch, watch]
-  {{- if $.Values.bases.aap }}
   - apiGroups: [apps]
     resources: [deployments]
     resourceNames: [microservice-b]
     verbs: [patch, watch]
-  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

@@ -71,12 +71,12 @@ def app_sources(app):
     return spec["sources"] if "sources" in spec else [spec["source"]]
 
 
-def check_seat(objects, namespace, secret_name, temp, charts, real=False):
+def check_seat(objects, namespace, secret_name, temp, charts):
     project = next(o["spec"] for o in objects if o["kind"] == "AppProject" and o["metadata"]["name"] == namespace)
     destinations = {d["namespace"] for d in project["destinations"]}
     assert destinations == {namespace, namespace + "-edge"}
     apps = [o for o in objects if o["kind"] == "Application" and o["spec"]["project"] == namespace]
-    assert {app_sources(a)[0]["helm"]["releaseName"] for a in apps} == ({"edge", "hub", "mcp", "cpu"} if real else {"edge", "hub", "mcp"})
+    assert {app_sources(a)[0]["helm"]["releaseName"] for a in apps} == {"edge", "hub", "mcp", "cpu"}
     resources = {}
     for app in apps:
         dest = app["spec"]["destination"]["namespace"]
@@ -126,28 +126,27 @@ def check_seat(objects, namespace, secret_name, temp, charts, real=False):
         container = resources["Deployment", namespace, name]["spec"]["template"]["spec"]["containers"][0]
         return {e["name"]: e.get("value", e.get("valueFrom")) for e in container["env"]}
 
-    runtime = "adnr-aap-access" if real else "noc-aap-secret"
-    aap_url = "https://aap.example.invalid" if real else "http://aap-mock:8080"
+    runtime = "adnr-aap-access"
     for deployment in ("hub-ran-remediation-service", "mcp-noc-aap"):
-        assert env(deployment)["AAP_URL"] == aap_url
+        assert env(deployment)["AAP_URL"] == "https://aap.example.invalid"
         assert env(deployment)["AAP_TOKEN"] == {"secretKeyRef": {
             "name": runtime, "key": "AAP_TOKEN", **({"optional": True} if deployment.startswith("hub-") else {})}}
-    assert (("Deployment", namespace, "aap-mock") in resources) != real
-    assert (("StatefulSet", namespace, "gitea") in resources) == real
-    assert (("Secret", namespace, "noc-aap-secret") in resources) != real
+    assert ("Deployment", namespace, "aap-mock") not in resources
+    assert ("StatefulSet", namespace, "gitea") in resources
+    assert ("Secret", namespace, "noc-aap-secret") not in resources
+    for component in ("edge-fast-path-runner", "edge-fast-path-watcher"):
+        assert ("Deployment", namespace + "-edge", component) not in resources
     for deployment, key in (("hub-agent-service", "GRANITE_MODEL_NAME"), ("hub-chatbot-service", "MODEL_NAME"),
                             ("hub-ran-chatbot-service", "MODEL_NAME"), ("hub-ran-rca-service", "GRANITE_MODEL_NAME")):
         assert env(deployment)[key] == "adnr-llm/llama-scout-17b", (deployment, key)
-    if real:
-        assert env("hub-agent-service")["LIGHTSPEED_URL"] == "https://adnr-lightspeed-demo.apps.example.invalid"
-        assert env("hub-agent-service")["LIGHTSPEED_VERIFY_SSL"] == "true"
-        assert env("hub-agent-service")["LIGHTSPEED_TOKEN"]["secretKeyRef"] == {"name": runtime, "key": "api_key"}
-        assert env("mcp-noc-aap")["GITEA_URL"] == "http://gitea:3000"
-        mcp = resources["Deployment", namespace, "mcp-noc-aap"]["spec"]["template"]["spec"]
-        assert any(v.get("secret", {}).get("secretName") == "noc-gitea-secret" for v in mcp["volumes"])
-        assert ("Deployment", namespace + "-edge", "microservice-b") in resources
-    else:
-        assert env("hub-agent-service")["LIGHTSPEED_URL"] == ""
+    assert env("hub-agent-service")["LIGHTSPEED_URL"] == "https://adnr-lightspeed-demo.apps.example.invalid"
+    assert env("hub-agent-service")["LIGHTSPEED_VERIFY_SSL"] == "true"
+    assert env("hub-agent-service")["LIGHTSPEED_TOKEN"]["secretKeyRef"] == {"name": runtime, "key": "api_key"}
+    assert env("mcp-noc-aap")["AAP_VERIFY_SSL"] == "true"
+    assert env("mcp-noc-aap")["GITEA_URL"] == "http://gitea:3000"
+    mcp = resources["Deployment", namespace, "mcp-noc-aap"]["spec"]["template"]["spec"]
+    assert any(v.get("secret", {}).get("secretName") == "noc-gitea-secret" for v in mcp["volumes"])
+    assert ("Deployment", namespace + "-edge", "microservice-b") in resources
     assert ("Deployment", namespace + "-edge", "edge-nginx") in resources
     kafka = resources["StatefulSet", namespace, "kafka"]["spec"]
     assert kafka["volumeClaimTemplates"][0]["spec"].get("storageClassName") is None
@@ -254,13 +253,43 @@ def check_model_probe(command):
     print("The rendered MaaS probe authenticated and retried after a 503.")
 
 
+def check_aap_order(objects, fixture, seats):
+    assert fixture["aap"]["adminPassword"] not in yaml.safe_dump(objects)
+    model, = [o for o in objects if o["kind"] == "Secret" and "chatbot_model" in o.get("data", {})]
+    assert model["metadata"]["namespace"] == "aap"
+    assert {k: b64decode(v).decode() for k, v in model["data"].items()} == {
+        "chatbot_model": "llama-scout-17b", "chatbot_token": fixture["litemaas"]["apiKey"],
+        "chatbot_url": fixture["litemaas"]["apiUrl"], "chatbot_llm_provider_type": "rhoai_vllm"}
+    parent = {(o["kind"], o["metadata"].get("namespace"), o["metadata"]["name"]): o for o in objects}
+    for username in seats:
+        ns = f"adnr-demo-{username}"
+        viewer = parent["Role", ns, "aap-console-viewer"]
+        assert viewer["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
+                                    "resourceNames": ["adnr-aap-console"], "verbs": ["get"]}]
+        assert parent["RoleBinding", ns, "aap-console-viewer"]["subjects"][0]["name"] == username
+        assert parent["Job", "aap", ns + "-bootstrap"]["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "0"
+        job = parent["Job", ns, ns + "-provision"]
+        assert job["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "2"
+        assert job["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
+        assert "aap-admin-credentials" not in yaml.safe_dump([o for o in objects if o["metadata"].get("namespace") == ns])
+
+
 def main(temp):
     # Build the same clean hub tree Argo gets. Never borrow local subcharts.
     for key in ["CACHE", "CONFIG", "DATA"]:
         os.environ[f"HELM_{key}_HOME"] = str(temp / key.lower())
-    fixture = yaml.safe_load((CHART / "pilot.example.yaml").read_text())
-    one = render("field-content", CHART, NAMESPACE, CHART / "pilot.example.yaml")
-    check_ai_bootstrap(one)
+    fixture_path = CHART / "pilot.example.yaml"
+    fixture = yaml.safe_load(fixture_path.read_text())
+    one = render("field-content", CHART, NAMESPACE, fixture_path)
+    for setting, message in [
+        ("bases.aap=false", "Select the Ansible Automation Platform base workload"),
+        ("litemaas.model=wrong-model", "llama-scout-17b"),
+    ]:
+        rejected = subprocess.run(
+            ["helm", "template", "field-content", CHART, "-f", fixture_path, "--set", setting],
+            capture_output=True, text=True,
+        )
+        assert rejected.returncode and message in rejected.stderr
     apps = {app_sources(o)[0]["helm"]["releaseName"]: app_sources(o)
             for o in one if o["kind"] == "Application"}
     sources = {name: app[0] for name, app in apps.items()}
@@ -268,11 +297,12 @@ def main(temp):
     assert overlay["repoURL"] == fixture["gitops"]["repoURL"]
     assert overlay["targetRevision"] == fixture["gitops"]["revision"]
     assert overlay["path"] == fixture["gitops"]["path"] + "/llama-stack"
-    assert sources["edge"]["repoURL"] == sources["hub"]["repoURL"]
-    assert sources["edge"]["targetRevision"] == sources["hub"]["targetRevision"]
+    for name in ("edge", "cpu"):
+        assert sources[name]["repoURL"] == sources["hub"]["repoURL"]
+        assert sources[name]["targetRevision"] == sources["hub"]["targetRevision"]
     repo = temp / "quickstart"
     sha = checkout(sources["hub"], repo)
-    charts = {name: repo / sources[name]["path"] for name in ["hub", "edge"]}
+    charts = {name: repo / sources[name]["path"] for name in ("hub", "edge", "cpu")}
     charts["llama-stack"] = CHART / "llama-stack"
     mcp = sources["mcp"]
     run("helm", "repo", "add", "ai-architecture-charts", mcp["repoURL"])
@@ -280,14 +310,10 @@ def main(temp):
     run("helm", "pull", mcp["chart"], "--repo", mcp["repoURL"], "--version", mcp["targetRevision"],
         "--untar", "--untardir", temp)
     charts["mcp"] = temp / mcp["chart"]
-    check_seat(one, "adnr-demo-user1", "adnr-maas", temp, charts)
     overlay_values = write_values(temp / "llama-stack.yaml", overlay["helm"]["valuesObject"])
     [llama] = render("hub", charts["llama-stack"], "adnr-demo-user1", overlay_values)
     [probe] = llama["spec"]["template"]["spec"]["initContainers"]
     check_model_probe(probe["command"])
-    owned = [o for o in one if o["kind"] == "Secret"]
-    assert [(o["metadata"]["name"], o["metadata"]["namespace"]) for o in owned] == [("adnr-maas", "adnr-demo-user1")]
-
     fixture["user"]["count"] = 2
     fixture["multi_user"]["users"].append({"username": "user2"})
     values = write_values(temp / "order.yaml", fixture)
@@ -295,46 +321,18 @@ def main(temp):
     assert rejected.returncode and "existingMaaSSecret" in rejected.stderr
     fixture["existingMaaSSecret"] = "seat-maas"
     two = render("field-content", CHART, NAMESPACE, write_values(values, fixture))
-    check_ai_bootstrap(two)
-    assert all(o["kind"] != "Secret" for o in two)
-    for n in (1, 2):
-        ns = f"adnr-demo-user{n}"
-        count = check_seat(two, ns, "seat-maas", temp, charts)
-        print(f"{ns}: {count} child resources")
-    fixture.update(aap={"url": "https://aap.example.invalid", "adminPassword": "admin-canary"},
-                   deployer={"domain": "apps.example.invalid"})
-    fixture["bases"]["aap"] = True
-    charts["cpu"] = repo / "e2e-showcase/cpu-misconfiguration/chart"
-    for seats in (2, 1):
-        fixture["existingMaaSSecret"] = "seat-maas" if seats == 2 else ""
-        fixture["user"]["count"] = seats
-        fixture["multi_user"]["users"] = fixture["multi_user"]["users"][:seats]
-        real = render("field-content", CHART, NAMESPACE, write_values(values, fixture))
-        assert "admin-canary" not in yaml.safe_dump(real)
-        model, = [o for o in real if o["kind"] == "Secret" and "chatbot_model" in o.get("data", {})]
-        assert model["metadata"]["namespace"] == "aap"
-        assert {k: b64decode(v).decode() for k, v in model["data"].items()} == {
-            "chatbot_model": "llama-scout-17b", "chatbot_token": fixture["litemaas"]["apiKey"],
-            "chatbot_url": fixture["litemaas"]["apiUrl"], "chatbot_llm_provider_type": "rhoai_vllm"}
-        check_ai_bootstrap(real)
-        for seat in fixture["multi_user"]["users"]:
-            ns = f"adnr-demo-{seat['username']}"
-            parent = {(o["kind"], o["metadata"].get("namespace"), o["metadata"]["name"]): o for o in real}
-            viewer = parent["Role", ns, "aap-console-viewer"]
-            assert viewer["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
-                                        "resourceNames": ["adnr-aap-console"], "verbs": ["get"]}]
-            assert parent["RoleBinding", ns, "aap-console-viewer"]["subjects"][0]["name"] == seat["username"]
-            assert parent["Job", "aap", ns + "-bootstrap"]["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "0"
-            job = parent["Job", ns, ns + "-provision"]
-            assert job["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "2"
-            assert job["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
-            assert "aap-admin-credentials" not in yaml.safe_dump([o for o in real if o["metadata"].get("namespace") == ns])
-            count = check_seat(real, ns, fixture["existingMaaSSecret"] or "adnr-maas", temp, charts, real=True)
-            print(f"{ns}: real AAP, {count} child resources")
-    fixture["litemaas"]["model"] = "wrong-model"
-    rejected = subprocess.run(["helm", "template", "field-content", CHART, "-f", write_values(values, fixture)],
-                              text=True, capture_output=True)
-    assert rejected.returncode and "llama-scout-17b" in rejected.stderr
+    for objects, seats, secret_name, owned_namespaces in [
+        (one, ("user1",), "adnr-maas", ["adnr-demo-user1"]),
+        (two, ("user1", "user2"), "seat-maas", []),
+    ]:
+        check_ai_bootstrap(objects)
+        check_aap_order(objects, fixture, seats)
+        assert [o["metadata"]["namespace"] for o in objects
+                if o["kind"] == "Secret" and o["metadata"]["name"] == "adnr-maas"] == owned_namespaces
+        for username in seats:
+            ns = f"adnr-demo-{username}"
+            count = check_seat(objects, ns, secret_name, temp, charts)
+            print(f"{ns}: {count} child resources")
     print(f"Single-seat and two-seat renders passed against quickstart revision {sha}.")
 
 

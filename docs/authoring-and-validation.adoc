@@ -6,11 +6,7 @@ This file is for authors and facilitators. Deployment configuration and publicat
 
 The workshop is approximately 90 minutes for intermediate SRE, platform, and network engineers.
 It starts with working application access and covers six modules followed by a conclusion.
-Only this Showroom repository is changed.
-
-The 2026-11-17 revision was checked against the local `ai-driven-network-remediation` checkout, including uncommitted AAP, Lightspeed, and tenant automation changes.
-These changes are not yet an immutable published source reference.
-Pin and recheck the exact quickstart revision used by RHDP before publication.
+The link:../deploy/fsc/values.yaml[FSC values] pin the application revision used by RHDP.
 
 The `showroom:create-lab` and `showroom:verify-content` skills guide authoring and review.
 
@@ -29,14 +25,14 @@ The `showroom:create-lab` and `showroom:verify-content` skills guide authoring a
 |Authentication |OpenShift credentials from the learner's private RHDP lab details and AAP viewer credentials from the assigned hub's `adnr-aap-console` Secret
 |===
 
-For Shared FSC, the catalog sets `bases.aap`. The Showroom chart enables Ansible Lightspeed, Gitea, controller provisioning and the CPU exercise on an AAP order. The independent fast-path healer runs only on mock orders.
+Select the AAP base in the Shared FSC catalog. The chart provisions the controller integration, Ansible Lightspeed, Gitea, and the CPU exercise for every seat.
 The controller templates keep the exact names expected by the published service images. Each runtime identity sees its own organization.
 The current playbooks update `adnr-ran-state` in the edge namespace and verify the incident and selected action.
 Learner instructions use the recorded job ID and the template's recognizable suffix to find the execution.
 
 == Runtime access contract
 
-Shared FSC supplies `guid`, `user`, `openshift_cluster_ingress_domain`, `openshift_console_url`, and, with the AAP base selected, `aap_controller_web_url`. The guide derives the hub and edge project names and dashboard links from these values. Other deployments can supply explicit overrides.
+Shared FSC supplies `guid`, `user`, `openshift_cluster_ingress_domain`, `openshift_console_url`, and `aap_controller_web_url`. The guide derives the hub and edge project names and dashboard links from these values. Other deployments can supply explicit overrides.
 
 [cols="1,2",options="header"]
 |===
@@ -49,75 +45,42 @@ Shared FSC supplies `guid`, `user`, `openshift_cluster_ingress_domain`, `openshi
 |aap_console_url |Override for the AAP gateway link
 |===
 
-Showroom serves the guide and tab configuration as public assets. At the catalog workload, set `ocp4_workload_showroom_terminal_type: ""` to disable the terminal backend, set `automountServiceAccountToken: false` on the Showroom pod, and allowlist the non-secret runtime inputs listed above. Keep OpenShift passwords in the learner's private RHDP lab details. Give the learner `get` access to their named `adnr-aap-console` Secret and link directly to its details page. The AAP viewer has organization-scoped audit access to job templates, parameters, and output.
+Pass only non-secret values to the public Showroom guide and tab configuration. Learners get their OpenShift password from their private RHDP lab details and open their named `adnr-aap-console` Secret for AAP viewer credentials. The AAP viewer can inspect the assigned organization's job templates, parameters, and output.
 
-`ui-config.yml` uses Nookbag's deployment variables `${GUID}`, `${USER}`, and `${DOMAIN}` for the right-pane tabs. Learners sign in from the top-level dashboard and AAP links before using the panes. For an order without AAP or with a custom gateway hostname, override the AAP tab in the Showroom deployment configuration.
+`ui-config.yml` uses Nookbag's deployment variables `${GUID}`, `${USER}`, and `${DOMAIN}` for its tabs. Learners sign in from the top-level dashboard and AAP links before using the panes. For a custom AAP gateway hostname, override the AAP tab in the Showroom deployment configuration.
 
-The OpenShift shortcut opens the hub pods in a browser tab because the standard console denies framing. An order that explicitly enables the RHDP `ocp4_workload_ocp_console_embed` workload can set that shortcut to an embedded tab. Check the role's ingress and OAuth configuration before enabling it on a shared cluster.
+The OpenShift shortcut opens the hub pods in a browser tab because the standard console denies framing.
 
 == Architecture illustration
 
 `content/modules/ROOT/images/incident-response.svg` is copied without modification from `docs/images/incident-response.svg` in the quickstart.
 The workflow and architecture page introduces the diagram and supporting components before the Network and RAN walkthrough sections.
 Refresh the local asset when the source diagram changes.
-The RAG Showroom's introduction and architecture/component table informed the structure; the explanations here describe this quickstart.
 
 == Source map
 
-Paths below are relative to the quickstart repository.
+The FSC integration lives under `deploy/fsc` in this repository. Application paths below are relative to the pinned quickstart repository.
 
 [cols="1,3",options="header"]
 |===
 |Content |Implementation consulted
-|Real integration wiring |`tenant/bootstrap/templates/_helpers.tpl`, `applications.yaml`, `tenant/automation/files/provision.py`, `tenant/access/templates/rbac.yaml`
 |Network controls |`hub/frontend/src/components/DemoTrigger.jsx`, `IncidentTimeline.jsx`; `hub/chatbot-service/src/chatbot_service/kafka.py`
 |Network decisions and generation |`hub/agent-service/src/agent_service/graph.py`, nodes `decide`, `match_guard`, `remediate`, `lightspeed`, `escalate`, `audit`
-|Network target changes |`hub/helm/charts/network/files/playbooks/restart-nginx.yaml`, `scale-up-workers.yaml`; `e2e-showcase/cpu-misconfiguration/chart`
+|CPU exercise workloads |`e2e-showcase/cpu-misconfiguration/chart`
 |Mock ticket storage |`hub/infra/servicenow-mock/main.py`, `Containerfile`
 |RAN processing |`hub/ran-remediation-service/src/ran_remediation_service/nodes/decide.py`, `aap_client.py`; RAN frontend and predictor services
 |Normal-traffic observability |`hub/ran-anomaly-detector/src/ran_anomaly_detector/detection.py`, `server.py`; `hub/shared/src/shared/kafka/consumer.py`
-|RAN simulator action |`playbooks/ran-lab-remediation.yml`, `ran-cell-recovery.yml`, `ran-load-balance.yml`
 |===
 
-== Publication checks still required
+The controller runs the baseline playbooks in `deploy/fsc/files/playbooks`.
 
-* [ ] Pin the published quickstart and integration packaging revision and accessible predictor image.
-* [ ] Provision with real AAP and Lightspeed enabled; verify automation bootstrap, credentials, execution environment, certificate trust, and Gitea project synchronization.
-* [ ] Confirm that the independent edge healer is disabled and AAP jobs target only the intended lab resources.
-* [ ] Verify OpenShift, both dashboards, AAP console access, runtime attributes, and read-only simulator ConfigMap access with the supplied learner identities.
-* [ ] Verify real MaaS and both predictors; confirm completed indexing and relevant retrieval for `noc_runbooks` and `telco_oran_docs`.
-* [ ] Run CrashLoop and OOM; confirm matching AAP job IDs, task output, target changes, and rollout readiness.
-* [ ] Provision the CPU demo workloads for the tenant and verify learner access to `microservice-b`. Run the CPU scenario through Lightspeed generation, validation, Gitea commit, project sync, AAP execution, and before/after CPU and readiness checks; also check escalation on generation or execution failure.
-* [ ] Run intentional escalation and verify the matching ticket reference and available handoff evidence in the dashboard and agent logs.
-* [ ] Run antenna failure and gradual congestion; confirm classifications, templates, AAP job results, and matching `adnr-ran-state` values.
-* [ ] Run normal traffic after a successful fault; confirm processing without downstream automation. The dashboard does not display normal predictions.
-* [ ] Check the rendered architecture diagram, page layout, navigation, and access links in the deployed Showroom theme.
+== Validate a new order
 
-The *Reset Lightspeed Demo* button currently calls the CPU demo reset endpoint.
-It does not reset the DNS alert scenario or the OOM exercise.
+Use the link:../README.adoc#_verify_the_order[order verification steps] and check the remaining exercises.
 
-== Local validation
-
-Local validation on 2026-11-17:
-
-* Antora generated the site with warnings treated as failures.
-* Navigation covered all 11 active pages; local links and fragments resolved in all 12 generated HTML files, including the root redirect.
-* A second build with sample runtime attributes verified namespace substitution and all four conditional access links, including AAP, opening in new tabs.
-* Browser review verified the architecture SVG and both Mermaid diagrams in the Showroom theme. Explicit `width=100%` prevents the flowcharts from shrinking to the browser's default narrow container.
-* Independent content and source reviews found no Critical or High issues. The RAN state check follows the actual selected action when a classifier returns a different category.
-* Whitespace validation passed with `git diff --check`.
-
-Local checks cover documentation consistency and HTML generation, not live deployment correctness.
-The updated workshop still requires the publication checks above.
-
-=== Flow revision, 2026-11-18
-
-Orientation and readiness now share one module, giving six modules across ten active pages. The former `04-readiness.adoc` URL redirects to the combined opening module.
-
-* Default and sample-runtime Antora builds passed with warnings treated as failures.
-* All local links, images, and fragments resolved across 12 HTML files, including the readiness alias and root redirect.
-* Navigation covered all ten active pages; displayed module numbers run from 1 through 6. Rendered ordered lists retained the expected exercise steps.
-* Sample runtime namespaces and all four conditional access links resolved; access links open in new tabs.
-* Follow-up content reviews found no remaining issues in the revised opening, Network exercises, or normal-traffic observation. Whitespace validation passed.
-
-The normal-traffic exercise ends after a one-minute observation. The current detector exposes no per-sample normal completion result: its receive log confirms receipt only. The exercise therefore records observed behavior and leaves processing unconfirmed, rather than inferring normal classification from an unchanged dashboard. The observation interval is a workshop instruction, not a measured processing guarantee.
+* Verify that the MaaS model is reachable and that both `noc_runbooks` and `telco_oran_docs` were indexed.
+* Run CrashLoop and match the incident to its restart job and the ready rollout.
+* Run intentional escalation and match its ticket reference to the incident and agent logs.
+* Run both RAN faults and compare each classifier result, job template, and `adnr-ran-state` update.
+* Send the normal-traffic sample and check for downstream jobs during the one-minute observation. The detector logs receipt of the sample.
+* Check the architecture diagram, layout, navigation, and access links in the deployed theme.

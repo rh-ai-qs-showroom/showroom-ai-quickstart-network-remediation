@@ -9,10 +9,7 @@ global:
   frontendAuth:
     enabled: true
   aapMock:
-    enabled: {{ not .Values.bases.aap }}
-    image:
-      repository: {{ $registry }}/noc-aap-mock
-      tag: {{ $tag | quote }}
+    enabled: false
   servicenow:
     mock:
       enabled: true
@@ -41,7 +38,7 @@ llama-stack:
     noc-servicenow: {uri: "http://mcp-noc-servicenow:8000/mcp"}
 
 gitea:
-  enabled: {{ .Values.bases.aap }}
+  enabled: true
   gitea:
     storage: {storageClass: ""}
 kafka:
@@ -63,18 +60,14 @@ network:
     frontend: noc-frontend
   topology:
     edgeNamespace: {{ .edge }}
-  gitea: {enabled: {{ .Values.bases.aap }}}
+  gitea: {enabled: true}
   # The Network agent derives its tool list from these values. The MCP
   # Application installs the servers missing from upstream's dependency build.
   mcp-servers:
     enabled: true
     {{- tpl (.Files.Get "files/mcp-values.yaml") . | nindent 4 }}
   mcpSecrets:
-    {{- if .Values.bases.aap }}
     aap: {create: false, existingSecretName: adnr-aap-access}
-    {{- else }}
-    aap: {token: mock}
-    {{- end }}
   chatbotService:
     env:
       modelName: {{ $model | quote }}
@@ -83,7 +76,6 @@ network:
   agentService:
     granite:
       modelName: {{ $model | quote }}
-    {{- if .Values.bases.aap }}
     lightspeed:
       url: {{ printf "https://adnr-lightspeed-%s.%s" .Values.guid .Values.deployer.domain | quote }}
       verifySSL: "true"
@@ -91,9 +83,6 @@ network:
       tokenSecretKey: api_key
       # Keep the child chart's policy in its own AppProject. The parent owns the AAP route.
       namespace: {{ .hub }}
-    {{- else }}
-    lightspeed: {url: ""}
-    {{- end }}
 
 telco:
   enabled: true
@@ -117,8 +106,6 @@ telco:
     env:
       modelName: {{ $model | quote }}
   ranRemediationService:
-    {{- if .Values.bases.aap }}
     aapSecretName: adnr-aap-access
-    {{- end }}
     env:
-      aapUrl: {{ ternary .Values.aap.url "http://aap-mock:8080" .Values.bases.aap | quote }}
+      aapUrl: {{ .Values.aap.url | quote }}

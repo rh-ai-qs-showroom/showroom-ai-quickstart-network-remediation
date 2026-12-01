@@ -1,5 +1,5 @@
 quickstart:
-  # Pin the public fork carrying the pilot's dashboard OAuth and Gitea fixes.
+  # Pin the public fork carrying the dashboard OAuth and Gitea fixes.
   repoURL: https://github.com/pzhao0/ai-driven-network-remediation.git
   revision: f4e56017a8f4276755a33c1a3d31dc66a2181453
 

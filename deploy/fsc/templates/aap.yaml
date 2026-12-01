@@ -1,4 +1,3 @@
-{{- if .Values.bases.aap }}
 {{- $model := printf "adnr-%s-lightspeed" .Values.guid }}
 apiVersion: v1
 kind: Secret
@@ -214,6 +213,5 @@ spec:
         - {name: target, secret: {secretName: adnr-aap-target}}
         - {name: gitea, secret: {secretName: noc-gitea-secret, items: [{key: GITEA_TOKEN, path: GITEA_TOKEN}]}}
         {{- end }}
-{{- end }}
 {{- end }}
 {{- end }}

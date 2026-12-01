@@ -1,4 +1,3 @@
-{{- if .Values.bases.aap }}
 {{- range .Values.multi_user.users }}
 {{- $hub := printf "adnr-%s-%s" $.Values.guid .username }}
 {{- $edge := printf "%s-edge" $hub }}
@@ -61,5 +60,4 @@ spec:
         - podSelector: {matchLabels: {app.kubernetes.io/instance: cpu}}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $hub }}}}
       ports: [{protocol: TCP, port: 8080}]
-{{- end }}
 {{- end }}

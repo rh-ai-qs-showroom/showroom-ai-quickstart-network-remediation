@@ -1,6 +1,6 @@
 = AI-Driven Network Remediation Showroom
 
-Draft hands-on workshop for the AI-Driven Network Remediation quickstart.
+Hands-on workshop for the AI-Driven Network Remediation quickstart.
 The walkthrough covers Network investigation, remediation, and escalation, followed by RAN anomaly detection and root-cause analysis.
 
 == Read the workshop
@@ -13,34 +13,28 @@ Both RAN predictors run on CPU, and LLM inference uses external MaaS.
 Network jobs target the example Kubernetes workload; RAN jobs update a controlled simulator.
 Network ServiceNow tickets remain mocked.
 
-== Order the Shared FSC pilot
+== Order the Shared FSC workshop
 
-The link:deploy/fsc/values.yaml[pilot chart] pins the public Network Remediation fork at the revision containing the dashboard OAuth and Gitea fixes.
+The link:deploy/fsc/values.yaml[FSC chart] pins the Network Remediation revision used by the lab.
 Each numbered learner gets a hub project, an edge project, two CPU predictors, and their own Network and RAN dashboards.
-Select the CNV *Ansible Automation Platform* base to run real remediation jobs and enable Ansible Lightspeed. Leaving the AAP base unchecked selects mock AAP. For that profile, omit the AAP tab in the Showroom deployment configuration. Both profiles use the ServiceNow mock.
+The lab requires the CNV *Ansible Automation Platform* base for remediation jobs and Ansible Lightspeed. ServiceNow tickets use the lab's mock service.
 
 [cols="1,2",options="header"]
 |===
-|FSC order field |Pilot setting
+|FSC order field |Workshop setting
 |Item and size |OpenShift Shared Clusters, CNV, multi-node, one numbered learner
 |OpenShift and base workload |Compatible OpenShift 4.21+ and OpenShift AI 3.4+
 |Automation |Select the Ansible Automation Platform base for real controller jobs and Ansible Lightspeed
 |MaaS |Enable LiteMaaS and select `llama-scout-17b` for all generative inference
 |Existing GitOps Repo |`https://github.com/rh-ai-qs-showroom/showroom-ai-quickstart-network-remediation.git`
-|GitOps Revision |`fsc/network-remediation-pilot`
+|GitOps Revision |`main`
 |GitOps Path |`deploy/fsc`
-|Deploy Showroom |Enable after applying the Showroom catalog safeguards below
+|Deploy Showroom |Enabled
 |===
-
-[IMPORTANT]
-====
-Before enabling *Deploy Showroom* on a fresh order, configure the RHDP catalog workload to disable the terminal backend, set `automountServiceAccountToken: false` on the Showroom pod, and pass only the non-secret attributes listed in the link:docs/authoring-and-validation.adoc[runtime access contract].
-The shared order form does not expose these settings. Hiding the Terminal tab in the content repository does not disable its endpoint.
-====
 
 Select the OpenShift AI base when ordering. Once per parent sync, the `adnr-<guid>-enable-ai` Job in `openshift-gitops` enables KServe on the existing `default-dsc`.
 Argo CD waits for the `KserveReady` condition and the `serving.kserve.io/v1beta1` InferenceService API before deploying learner resources.
-KServe is reused if already managed. This cluster-wide setting persists when the pilot is removed.
+KServe is reused if already managed. This cluster-wide setting persists when the workshop is removed.
 If KServe startup fails, check the Job logs for the pending condition or API. The order also needs a default dynamic storage class and access to the application images and model checkpoints.
 The app images use `quay.io/rh-ai-quickstart` at tag `0.1.5`. RAN remediation uses `hub-ran-remediation-service`; both predictors use `noc-ran-ml-service`.
 The Network sizing baseline is 8 vCPU, 32 GiB RAM and 100 GB dynamic storage. Reserve additional capacity for OpenShift AI and RAN.
@@ -53,13 +47,13 @@ Argo CD reports a `RepeatedResourceWarning` for `Deployment/llamastack-service` 
 If Llama Stack waits for MaaS, check the `wait-for-models` init container in the learner's hub namespace.
 The upstream hub's top-level dependency build omits its nested Network MCP chart.
 The dedicated MCP Application supplies the OpenShift, Kafka and AAP services. The hub supplies the ServiceNow MCP.
-Check that Argo CD resolves the quickstart commit specified by `quickstart.revision` in the pilot chart.
+Check that Argo CD resolves the quickstart commit specified by `quickstart.revision` in the FSC chart.
 
 With one seat, the parent chart writes the injected LiteMaaS key to the hub Secret `adnr-maas`. The child Applications reference the Secret by name.
 For multiple seats, set `existingMaaSSecret` in the ordered chart revision and provision a Secret with that name and an `api-key` entry in each hub namespace, using that seat's own key.
 The chart rejects a multiple-seat order that would reuse the first seat's key.
 
-=== Real AAP on CNV
+=== Ansible Automation Platform on CNV
 
 The chart uses the catalog's AAP 2.6 gateway URL and the existing `aap-admin-credentials` Secret inside the `aap` project.
 It enables Ansible Lightspeed on the catalog's existing `AnsibleAutomationPlatform/aap`. The assistant uses the order's HTTPS MaaS URL, key and `llama-scout-17b` model. On a multi-seat order the shared assistant consumes that order key, while each learner's Llama Stack uses their own key.
@@ -86,21 +80,17 @@ uv run --script deploy/test-playbooks.py
 uv run --script deploy/verify-fsc.py
 ----
 
-=== Verify the first order
+=== Verify the order
 
-. In OpenShift GitOps, check `field-content` and the learner's hub, edge and MCP Applications. Confirm sync and health, bound volumes, an available `llamastack-service` Deployment and two ready InferenceServices.
+. In OpenShift GitOps, check `field-content` and the learner's hub, edge, MCP, and CPU Applications. Confirm sync and health, bound volumes, an available `llamastack-service` Deployment and two ready InferenceServices.
 . Open the learner's Showroom link. Use the assigned RHDP credentials to sign in to OpenShift and both dashboard links from *Access and lab details*. Confirm that *Telco ORAN* opens the RAN dashboard from the *Dashboard* tab and that the *OpenShift* shortcut opens the assigned project's pods.
-. On a real-AAP order, open the linked `adnr-aap-console` Secret while signed in to OpenShift. Verify that those credentials let the learner inspect their templates and job output in the *AAP* tab.
-. On a real-AAP order, use *Trigger OOM Demo*. Confirm that the incident points to a successful `scale-up-workers` job with an empty *SNOW* field. Verify that `edge-nginx` has at least three ready replicas, a `256Mi` memory request, and a `512Mi` memory limit. Capture the incident and job IDs.
+. Open the linked `adnr-aap-console` Secret while signed in to OpenShift. Verify that those credentials let the learner inspect their templates and job output in the *AAP* tab.
+. Use *Trigger OOM Demo*. Confirm that the incident points to a successful `scale-up-workers` job with an empty *SNOW* field. Verify that `edge-nginx` has at least three ready replicas, a `256Mi` memory request, and a `512Mi` memory limit. Capture the incident and job IDs.
 . Trigger a RAN fault. Verify detection and classification and capture the incident ID.
-. On a real-AAP order, confirm the parent completed the `bootstrap` and `provision` hooks. Match a RAN job ID to its successful controller job and to the incident ID in the edge simulator ConfigMap. Trigger the CPU scenario and check the Lightspeed conversation, generated Gitea commit, AAP job and `microservice-b` CPU limit. Record the resolved Git and image revisions.
+. Confirm the parent completed the `bootstrap` and `provision` hooks. Match a RAN job ID to its successful controller job and to the incident ID in the edge simulator ConfigMap. Trigger the CPU scenario and check the Lightspeed conversation, generated Gitea commit, AAP job and `microservice-b` CPU limit. Record the resolved Git and image revisions.
 . On a two-seat order, check that each learner can access their dashboards and projects and is denied access to the other seat's. Confirm direct requests from another seat to the internal hub services are denied and the dashboard Routes still work through the OpenShift router. Verify concurrent use, resync, reset and cleanup before workshop use.
 
-== Draft status
-
-A live pilot verified the workflows with the deployment fixes applied. The published revision still needs a fresh-order verification.
-
-See link:docs/authoring-and-validation.adoc[authoring notes and publication validation] for the proposed runtime attributes, evidence sources, and outstanding checks.
+See link:docs/authoring-and-validation.adoc[authoring and validation notes] for runtime attributes and the workshop verification checklist.
 
 == Build locally
 
@@ -118,7 +108,6 @@ NODE_PATH="$PWD/.cache/antora-tools/node_modules" \
 The output is in `www/`.
 The initial build needs network access for dependencies and the UI bundle.
 Shared FSC supplies the guide’s `guid` and `user` attributes. For a seat-specific local preview, pass `--attribute guid=demo --attribute user=user1` to Antora.
-The original template's authoring examples remain in `examples/`; template developer-guide pages were removed from the learner site.
 
 == Reference
 

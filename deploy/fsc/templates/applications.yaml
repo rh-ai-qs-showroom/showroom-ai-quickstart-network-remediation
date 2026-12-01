@@ -2,9 +2,7 @@
 {{- $hub := printf "adnr-%s-%s" $.Values.guid .username }}
 {{- $edge := printf "%s-edge" $hub }}
 {{- $seat := dict "Values" $.Values "Template" $.Template "Files" $.Files "hub" $hub "edge" $edge }}
-{{- $apps := list "hub" "edge" "mcp" }}
-{{- if $.Values.bases.aap }}{{ $apps = append $apps "cpu" }}{{ end }}
-{{- range $name := $apps }}
+{{- range $name := list "hub" "edge" "mcp" "cpu" }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -67,13 +65,11 @@ spec:
   {{- if eq $name "hub" }}
   # Offline Helm rendering generates fresh cookie/password values on each sync.
   ignoreDifferences:
-    {{- if $.Values.bases.aap }}
     {{- range $workload := list "hub-agent-service" "hub-ran-remediation-service" }}
     - group: apps
       kind: Deployment
       name: {{ $workload }}
       jsonPointers: [/spec/template/metadata/annotations/adnr.io~1aap-credential]
-    {{- end }}
     {{- end }}
     - group: ""
       kind: Secret
@@ -87,7 +83,7 @@ spec:
       kind: Secret
       name: noc-gitea-secret
       jsonPointers: [/data/GITEA_ADMIN_PASSWORD, /data/GITEA_TOKEN]
-  {{- else if and (eq $name "mcp") $.Values.bases.aap }}
+  {{- else if eq $name "mcp" }}
   ignoreDifferences:
     - group: apps
       kind: Deployment
@@ -108,11 +104,7 @@ spec:
       jsonPointers:
         - /spec/replicas
         - /spec/template/spec/containers/0/resources
-        - /spec/template/metadata/annotations/adnr.io~1fast-path-last-heal
-        - /spec/template/metadata/annotations/adnr.io~1fast-path-site
         - /spec/template/metadata/annotations/kubectl.kubernetes.io~1restartedAt
-        - /metadata/annotations/adnr.io~1fast-path-last-heal
-        - /metadata/annotations/adnr.io~1fast-path-site
   {{- end }}
 {{- end }}
 {{- end }}

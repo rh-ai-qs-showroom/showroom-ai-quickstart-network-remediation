@@ -4,7 +4,4 @@ siteId: edge-01
 clusterLogForwarder:
   enabled: false
 fastPathHealer:
-  enabled: {{ not .Values.bases.aap }}
-  image:
-    repository: {{ .Values.images.registry }}/noc-edge-fast-path-healer
-    tag: {{ .Values.images.tag | quote }}
+  enabled: false

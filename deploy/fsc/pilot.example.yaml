@@ -2,9 +2,14 @@
 guid: demo
 gitops:
   repoURL: https://github.com/rh-ai-qs-showroom/showroom-ai-quickstart-network-remediation.git
-  revision: fsc/network-remediation-pilot
+  revision: main
   path: deploy/fsc
-bases: {rhoai: true}
+bases: {rhoai: true, aap: true}
+aap:
+  url: https://aap.example.invalid
+  adminPassword: offline-aap-admin
+deployer:
+  domain: apps.example.invalid
 user: {count: 1}
 multi_user:
   users:

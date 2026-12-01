@@ -56,13 +56,7 @@ image::ran-antenna-trigger.png[Antenna failure demo trigger showing incident ID 
 
 == Exercise 2: Follow diagnosis and automation
 
-. On the matching card, record *Anomaly detection confidence*, *Mantis RCA*, and *RCA confidence*.
-+
-.Example incident card from a run with mocked AAP. The job output is simulated; your lab uses real AAP, so job IDs and output will differ.
-image::ran-antenna-incident.png[Antenna failure incident card showing prediction explanation and simulated job outcome,link=self,window=blank]
-+
-The intended classification is `Antenna Failure`; record the actual prediction if it differs.
-+
+. On the matching card, record *Anomaly detection confidence*, *Mantis RCA*, and *RCA confidence*. The intended classification is `Antenna Failure`. Record the actual prediction if it differs.
 . Read *LLM Explanation* and *Recommended Fix*. Note one KPI or documentation reference used to explain the fault. If no reference is present, record that limitation instead of supplying one yourself.
 . Inspect *Job*, *Job outcome*, *Job ID*, and *Job result* as they appear. For an `Antenna Failure` classification, the mapping selects `ran-cell-recovery`.
 . In *RAN Chat*, enter `Explain incident YOUR-INCIDENT-ID and its recommended fix`, replacing the placeholder with your ID. Check that the response refers to your incident. Compare its explanation with the card, and record the model source displayed beneath the chat.
