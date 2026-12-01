@@ -18,12 +18,15 @@ This sample represents gradually increasing network congestion. The intended cla
 
 . In the RAN dashboard, select *Anomaly List*. Under *Demo Mode*, click *High Network Congestion (Gradual Buildup)* once.
 +
-.Example congestion trigger.
-image::ran-congestion-trigger.png[Congestion demo trigger showing incident ID topic and offset,link=self,window=blank]
+.The gradual congestion trigger publishes incident `3e9e6e11` at offset `7`.
+image::ran-congestion-trigger.png[Gradual congestion demo trigger showing incident 3e9e6e11 and Kafka offset 7,link=self,window=blank]
 +
 . Wait for the new card under *Recent Anomalies*. Use the incident ID returned by the trigger to identify it.
 . Read *Mantis RCA*, *LLM Explanation*, and *Recommended Fix*. The intended classification is `High Network Congestion (Gradual Buildup)`, with a recommendation addressing congestion. Model predictions and explanation wording can vary.
 . Check *Job* and *Job outcome* on the same card. The congestion category maps to `ran-load-balance`; a successful job shows the *Remediated* badge.
++
+.The gradual congestion card marks incident `3e9e6e11` as remediated after AAP job `27` succeeds.
+image::ran-congestion-incident.png[Gradual congestion incident card showing the Remediated badge and successful ran-load-balance job 27,link=self,window=blank]
 
 === Verify
 
