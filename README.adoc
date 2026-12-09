@@ -1,7 +1,6 @@
 = AI-Driven Network Remediation Showroom
 
-> [!WARNING]
-> **Archived Repository:** The showroom and RHDP deployment assets for this quickstart have moved. Please use the [main quickstart repository](https://github.com/rh-ai-quickstart/ai-driven-network-remediation) for active maintenance and updates.
+WARNING: *Archived Repository:* The showroom and RHDP deployment assets for this quickstart have moved. Please use the https://github.com/rh-ai-quickstart/ai-driven-network-remediation[main quickstart repository] for active maintenance and updates.
 
 Hands-on workshop for the AI-Driven Network Remediation quickstart.
 The walkthrough covers Network investigation, remediation, and escalation, followed by RAN anomaly detection and root-cause analysis.
